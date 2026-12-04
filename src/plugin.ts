@@ -1,0 +1,277 @@
+/**
+ * The Docusaurus 3 plugin and the Markdown exporter.
+ *
+ *   // docusaurus.config.js
+ *   plugins: [[exponentialDocusaurusPlugin, { client, parentId: 89, selection: 'name urlAlias' }]]
+ *
+ *   // scripts/export-docs.mjs (before `docusaurus build`)
+ *   await writeMarkdownDocs({ client, parentId: 120, outDir: 'docs/handbook', selection: 'name ... on documentation_page { body { xml } }',
+ *                             richText: (node) => node.body });
+ *
+ * Docusaurus's own types are not imported: the context and actions are structural, so this package never installs
+ * @docusaurus/*.
+ */
+
+import { apiKey, createClient, type ClientOptions, type ExponentialClient } from '@exponentialcms/client';
+import { collectChildren, type SortField, type SortOrder, type WalkedNode, type WalkOptions } from '@exponentialcms/query';
+import { toMarkdown, type RenderOptions } from '@exponentialcms/richtext';
+import { documentOf, frontmatter, mdxSafeMarkdown, type RichTextInput } from './markdown.js';
+import { safeSlug } from './slug.js';
+
+export interface ExponentialWalkOptions {
+  /** A client of yours; or url (+ siteaccess, apiKey) and one is made. */
+  client?: Pick<ExponentialClient, 'request'>;
+  url?: string;
+  siteaccess?: string;
+  /** A personal API key (expk_...) from the build's environment. */
+  apiKey?: string;
+  /** The node the content is below. */
+  parentId: number;
+  /** The fields of each content; id, remoteId, modified, location { id } and urlAlias are always read. */
+  selection: string;
+  classes?: string[];
+  depth?: number;
+  language?: string;
+  pageSize?: number;
+  maxPages?: number;
+  sortField?: SortField;
+  sortOrder?: SortOrder;
+}
+
+/** A node of the walk with its urlAlias. */
+export type ExponentialNode<T = Record<string, unknown>> = WalkedNode<T & { urlAlias?: string | null }>;
+
+function clientOf(options: ExponentialWalkOptions): Pick<ExponentialClient, 'request'> {
+  if (options.client) return options.client;
+  if (!options.url) throw new TypeError('exponential: give a client or a url');
+  const settings: ClientOptions = { url: options.url };
+  if (options.siteaccess) settings.siteaccess = options.siteaccess;
+  if (options.apiKey) settings.auth = apiKey(options.apiKey);
+  return createClient(settings);
+}
+
+function walk<T>(options: ExponentialWalkOptions): Promise<ExponentialNode<T>[]> {
+  const walkOptions: WalkOptions = { parentId: options.parentId, selection: `${options.selection} urlAlias` };
+  if (options.classes) walkOptions.classes = options.classes;
+  if (options.depth !== undefined) walkOptions.depth = options.depth;
+  if (options.language !== undefined) walkOptions.language = options.language;
+  if (options.pageSize !== undefined) walkOptions.pageSize = options.pageSize;
+  if (options.maxPages !== undefined) walkOptions.maxPages = options.maxPages;
+  if (options.sortField !== undefined) walkOptions.sortField = options.sortField;
+  if (options.sortOrder !== undefined) walkOptions.sortOrder = options.sortOrder;
+  return collectChildren<T & { urlAlias?: string | null }>(clientOf(options), walkOptions);
+}
+
+export interface ExponentialPluginOptions<T = Record<string, unknown>, R = ExponentialNode<T>[]> extends ExponentialWalkOptions {
+  /** The plugin's name (two instances need two names, and Docusaurus's `id` option). Default: exponential. */
+  name?: string;
+  /** Turns the nodes into the global data (default: the nodes). The result must be JSON. */
+  transform?: (nodes: ExponentialNode<T>[]) => R | Promise<R>;
+}
+
+/** The part of a Docusaurus plugin this package returns. */
+export interface DocusaurusPluginLike<R> {
+  name: string;
+  loadContent(): Promise<R>;
+  contentLoaded(args: { content: R; actions: { setGlobalData(data: unknown): void } }): Promise<void>;
+}
+
+/**
+ * A Docusaurus plugin that reads every content below a node in loadContent (a failed walk fails the build) and makes
+ * it global data (useGlobalData / usePluginData('exponential-docusaurus-plugin') in components).
+ *
+ *   plugins: [[exponentialDocusaurusPlugin, { url: 'https://www.example.com', parentId: 89, selection: 'name urlAlias' }]]
+ */
+export function exponentialDocusaurusPlugin<T = Record<string, unknown>, R = ExponentialNode<T>[]>(
+  _context: unknown,
+  options: ExponentialPluginOptions<T, R>,
+): DocusaurusPluginLike<R> {
+  return {
+    name: options.name ?? 'exponential-docusaurus-plugin',
+    async loadContent() {
+      const nodes = await walk<T>(options);
+      return options.transform ? await options.transform(nodes) : (nodes as unknown as R);
+    },
+    async contentLoaded({ content, actions }) {
+      actions.setGlobalData(content);
+    },
+  };
+}
+
+/** The file operations of the exporter (node:fs/promises fits; tests pass a fake). */
+export interface FsLike {
+  readFile(path: string, encoding: 'utf8'): Promise<string>;
+  writeFile(path: string, data: string, encoding: 'utf8'): Promise<void>;
+  mkdir(path: string, options: { recursive: true }): Promise<unknown>;
+  unlink(path: string): Promise<void>;
+}
+
+/** The path functions of the exporter (node:path fits). */
+export interface PathLike {
+  resolve(...paths: string[]): string;
+  relative(from: string, to: string): string;
+  dirname(path: string): string;
+  isAbsolute(path: string): boolean;
+  sep: string;
+}
+
+export interface WriteMarkdownDocsOptions<T = Record<string, unknown>> extends ExponentialWalkOptions {
+  /** The folder the files go into (e.g. docs/handbook); nothing is written or removed outside it. */
+  outDir: string;
+  /** .md (the default) or .mdx. The text is MDX-safe either way. */
+  extension?: 'md' | 'mdx';
+  /** The title in the frontmatter. Default: the node's name field, or "Content <id>". */
+  title?: (node: ExponentialNode<T>) => string;
+  /** The rich text that becomes the body (e.g. node => node.body). */
+  richText?: (node: ExponentialNode<T>) => RichTextInput;
+  /** More frontmatter (sidebar_position, tags as a string ...): identifier keys, scalar values. */
+  frontmatter?: (node: ExponentialNode<T>) => Record<string, string | number | boolean | null>;
+  /** The file path below outDir, without extension. Default: the safe URL alias (minus stripPrefix), or the location id. */
+  slug?: (node: ExponentialNode<T>) => string | null | undefined;
+  /** Cut this prefix of the alias ("handbook/" for content below /handbook). */
+  stripPrefix?: string;
+  resolveLink?: RenderOptions['resolveLink'];
+  headingOffset?: number;
+  /** The manifest of the files written, in outDir. Default: .exponential-manifest.json. */
+  manifest?: string;
+  fs?: FsLike;
+  path?: PathLike;
+}
+
+export interface WriteMarkdownDocsResult {
+  /** The files written, relative to outDir. */
+  written: string[];
+  /** The files of the last export that are gone now and were removed, relative to outDir. */
+  removed: string[];
+}
+
+interface Manifest {
+  v: 1;
+  files: string[];
+}
+
+const SLUG = /^[a-z0-9_-][a-z0-9._-]*(\/[a-z0-9_-][a-z0-9._-]*)*$/;
+const FILE = /\.(md|mdx)$/;
+
+async function loadNodeModules(options: { fs?: FsLike | undefined; path?: PathLike | undefined }): Promise<{ fs: FsLike; path: PathLike }> {
+  // the specifiers are variables, so the build needs no Node types and the browser bundle of a site never sees them
+  const fsName = 'node:fs/promises';
+  const pathName = 'node:path';
+  const fs = options.fs ?? ((await import(fsName)) as FsLike);
+  const path = options.path ?? ((await import(pathName)) as PathLike);
+  return { fs, path };
+}
+
+function errorCode(error: unknown): unknown {
+  return (error as { code?: unknown } | null)?.code;
+}
+
+/**
+ * Exports the content below a node as Markdown files with frontmatter. The walk must reach the end before anything is
+ * written. Files of the last export (listed in the manifest) that are gone now are removed; nothing else is ever
+ * removed, nothing is written outside outDir, and a file the exporter did not write is never overwritten.
+ *
+ *   const { written, removed } = await writeMarkdownDocs({ client, parentId: 120, outDir: 'docs/handbook',
+ *     selection: 'name ... on documentation_page { body { xml } }', richText: (n) => n.body, stripPrefix: 'handbook' });
+ */
+export async function writeMarkdownDocs<T = Record<string, unknown>>(options: WriteMarkdownDocsOptions<T>): Promise<WriteMarkdownDocsResult> {
+  const { fs, path } = await loadNodeModules(options);
+  const extension = options.extension ?? 'md';
+  if (extension !== 'md' && extension !== 'mdx') throw new TypeError('extension is md or mdx');
+  const root = path.resolve(options.outDir);
+  const manifestName = options.manifest ?? '.exponential-manifest.json';
+  if (!/^[A-Za-z0-9._-]+$/.test(manifestName) || manifestName === '.' || manifestName === '..') {
+    throw new TypeError('manifest is a file name in outDir');
+  }
+  const inside = (relativePath: string): string | null => {
+    const target = path.resolve(root, relativePath);
+    const rel = path.relative(root, target);
+    if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+    return target;
+  };
+  const render: RenderOptions = {};
+  if (options.resolveLink) render.resolveLink = options.resolveLink;
+  if (options.headingOffset !== undefined) render.headingOffset = options.headingOffset;
+  const prefix = options.stripPrefix ? safeSlug(options.stripPrefix) : null;
+
+  // 1. the whole walk first: an incomplete walk throws here, before any file is touched
+  const nodes = await walk<T>(options);
+
+  // 2. every file in memory, checked
+  const files = new Map<string, string>();
+  const owners = new Map<string, number>();
+  for (const node of nodes) {
+    let slug: string | null | undefined;
+    if (options.slug) {
+      slug = options.slug(node);
+      if (slug === null || slug === undefined) continue;
+      if (!SLUG.test(slug)) throw new Error(`exponential: "${slug}" is not a safe path (content ${node.id})`);
+    } else {
+      slug = safeSlug(node.urlAlias);
+      if (slug !== null && prefix !== null) slug = slug === prefix ? 'index' : slug.startsWith(`${prefix}/`) ? slug.slice(prefix.length + 1) : slug;
+      slug ??= String(node.location?.id ?? node.id);
+    }
+    const file = `${slug}.${extension}`;
+    if (!inside(file)) throw new Error(`exponential: ${file} would be outside ${root}`);
+    const other = owners.get(file);
+    if (other !== undefined) throw new Error(`exponential: content ${other} and ${node.id} would both be written to ${file}`);
+    owners.set(file, node.id);
+    const name = (node as { name?: unknown }).name;
+    const title = options.title ? options.title(node) : typeof name === 'string' && name !== '' ? name : `Content ${node.id}`;
+    const head = frontmatter({
+      title,
+      ...(options.frontmatter?.(node) ?? {}),
+      exponential_content_id: node.id,
+      exponential_location_id: node.location?.id ?? null,
+      exponential_modified: node.modified,
+    });
+    const body = options.richText ? mdxSafeMarkdown(toMarkdown(documentOf(options.richText(node)), render)) : '';
+    files.set(file, `${head}\n${body}\n`);
+  }
+
+  // 3. the manifest of the last export: only its files may be overwritten or removed
+  const manifestPath = path.resolve(root, manifestName);
+  let previous: string[] = [];
+  try {
+    const parsed = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as Manifest;
+    if (parsed?.v !== 1 || !Array.isArray(parsed.files)) throw new Error('exponential: the manifest cannot be read');
+    previous = parsed.files.filter((f): f is string => typeof f === 'string' && FILE.test(f) && inside(f) !== null);
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT') throw error;
+  }
+  const owned = new Set(previous);
+  for (const file of files.keys()) {
+    if (owned.has(file)) continue;
+    try {
+      await fs.readFile(path.resolve(root, file), 'utf8');
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') continue;
+      throw error;
+    }
+    throw new Error(`exponential: ${file} exists and was not written by this exporter; it is left alone (move it, or choose another outDir)`);
+  }
+
+  // 4. write, then remove what is gone, then the manifest
+  await fs.mkdir(root, { recursive: true });
+  for (const [file, text] of files) {
+    const target = path.resolve(root, file);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, text, 'utf8');
+  }
+  const removed: string[] = [];
+  for (const file of previous) {
+    if (files.has(file)) continue;
+    const target = inside(file);
+    if (!target) continue;
+    try {
+      await fs.unlink(target);
+      removed.push(file);
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error;
+    }
+  }
+  const written = [...files.keys()];
+  const manifest: Manifest = { v: 1, files: written };
+  await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  return { written, removed };
+}

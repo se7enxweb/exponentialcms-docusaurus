@@ -1,0 +1,81 @@
+# @exponentialcms/docusaurus
+
+[Docusaurus](https://docusaurus.io) 3 integration for the [Exponential CMS](https://github.com/se7enxweb/exponential):
+a plugin that loads content into global data, and an exporter that writes content as Markdown docs with escaped
+frontmatter and MDX-safe bodies. Both read every page with cursors; the exporter writes nothing until the walk is
+complete and removes only files it wrote itself. TypeScript, ESM and CommonJS, Node 20+, no runtime dependencies, no
+import of `@docusaurus/*`.
+
+> Status: 1.0.0, not published yet. Peers: `@exponentialcms/client`, `@exponentialcms/query`, `@exponentialcms/richtext`.
+
+```sh
+npm install @exponentialcms/client @exponentialcms/query @exponentialcms/richtext @exponentialcms/docusaurus
+```
+
+## Quick start
+
+### Content as docs
+
+```js
+// scripts/export-docs.mjs: run before `docusaurus build` ("prebuild": "node scripts/export-docs.mjs")
+import { createClient } from '@exponentialcms/client';
+import { writeMarkdownDocs } from '@exponentialcms/docusaurus';
+
+const client = createClient({ url: 'https://www.example.com', siteaccess: 'site' });
+const { written, removed } = await writeMarkdownDocs({
+  client,
+  parentId: 120,
+  depth: 5,
+  outDir: 'docs/handbook',
+  stripPrefix: 'handbook',
+  selection: 'name ... on documentation_page { body { xml } }',
+  richText: (node) => node.body,
+  frontmatter: (node) => ({ sidebar_position: node.id }),
+});
+console.log(`${written.length} docs written, ${removed.length} removed`);
+```
+
+### Content as global data
+
+```js
+// docusaurus.config.js
+import { exponentialDocusaurusPlugin } from '@exponentialcms/docusaurus';
+
+export default {
+  plugins: [[exponentialDocusaurusPlugin, { url: 'https://www.example.com', siteaccess: 'site', parentId: 89, selection: 'name urlAlias' }]],
+};
+```
+
+```jsx
+import { usePluginData } from '@docusaurus/useGlobalData';
+const nodes = usePluginData('exponential-docusaurus-plugin');
+```
+
+## API
+
+| Export | What it does |
+|---|---|
+| `exponentialDocusaurusPlugin(context, { client? \| url, siteaccess?, apiKey?, parentId, selection, ..., name?, transform? })` | `{ name, loadContent, contentLoaded }`: reads the content, `setGlobalData` |
+| `writeMarkdownDocs({ client? \| url, parentId, selection, outDir, extension?, title?, richText?, frontmatter?, slug?, stripPrefix?, resolveLink?, headingOffset?, manifest? })` | writes `.md`/`.mdx` files; returns `{ written, removed }` |
+| `mdxSafeMarkdown(markdown)` | escapes `{`, `}`, `<` and leading `import`/`export` outside code |
+| `frontmatter(values)`, `yamlScalar(value)` | a frontmatter block with quoted, escaped values |
+| `safeSlug(urlAlias)` | safe path segments of a URL alias, or `null` |
+
+## Security
+
+- Nothing is written until the walk reached the end; a failed walk writes and removes nothing.
+- Only files listed in the manifest of the last export (`.exponential-manifest.json` in `outDir`) are removed or
+  overwritten. A file the exporter did not write stops the export instead of being overwritten.
+- Nothing is written or removed outside `outDir`: file names are safe slugs (`a-z 0-9 . _ -` segments), and every
+  path, including the ones read from the manifest, is checked against `outDir`.
+- Frontmatter values are double-quoted YAML scalars with every special character escaped; keys must be identifiers.
+- Docusaurus parses Markdown with MDX: `{`, `}` and `<` are escaped outside code blocks, and a line starting with
+  `import` or `export` starts with a character reference, so content can never run as JavaScript or JSX.
+- Values travel as GraphQL variables; selections are checked with `checkSelection`. Global data ends up in the client
+  bundle: put only what pages show into it, never a key.
+
+More in [docs/guide.md](docs/guide.md).
+
+## License
+
+GNU General Public License v2.0 or (at your option) any later version. Copyright (C) Exponential Foundation and 7x.
