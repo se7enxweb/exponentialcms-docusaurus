@@ -18,6 +18,28 @@ import { toMarkdown, type RenderOptions } from '@exponentialcms/richtext';
 import { documentOf, frontmatter, mdxSafeMarkdown, type RichTextInput } from './markdown.js';
 import { safeSlug } from './slug.js';
 
+/**
+ * Where the content comes from, for both the plugin and the exporter: the client (or `url`, `siteaccess` and
+ * `apiKeyEnv`), the node it is below, the fields to read, and how to walk. Every content always carries `id`,
+ * `remoteId`, `modified`, `location { id }` and `urlAlias` besides the selection. There is deliberately no `apiKey`
+ * option: Docusaurus ships plugin options to every browser.
+ *
+ * @example
+ * ```ts
+ * import type { ExponentialWalkOptions } from '@exponentialcms/docusaurus';
+ *
+ * const walk: ExponentialWalkOptions = {
+ *   url: 'https://www.example.com',
+ *   siteaccess: 'site',
+ *   apiKeyEnv: 'EXPONENTIAL_API_KEY',
+ *   parentId: 120,
+ *   selection: 'name ... on documentation_page { body { xml } }',
+ *   classes: ['documentation_page'],
+ *   depth: 5,
+ *   pageSize: 50,
+ * };
+ * ```
+ */
 export interface ExponentialWalkOptions {
   /**
    * A client of yours (recommended: it can carry an API key, since its auth is a function that the configuration's
@@ -45,7 +67,20 @@ export interface ExponentialWalkOptions {
   sortOrder?: SortOrder;
 }
 
-/** A node of the walk with its urlAlias. */
+/**
+ * One content of the walk: the fields of your selection (`T`), plus `id`, `remoteId`, `modified`, `location { id }`
+ * and `urlAlias`.
+ *
+ * @example
+ * ```ts
+ * import type { ExponentialNode } from '@exponentialcms/docusaurus';
+ *
+ * type Page = { name: string; body: { xml: string } | null };
+ * function describe(node: ExponentialNode<Page>): string {
+ *   return `${node.name} (content ${node.id}, location ${node.location?.id ?? '-'}, /${node.urlAlias ?? ''})`;
+ * }
+ * ```
+ */
 export type ExponentialNode<T = Record<string, unknown>> = WalkedNode<T & { urlAlias?: string | null }>;
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -79,6 +114,23 @@ function walk<T>(options: ExponentialWalkOptions): Promise<ExponentialNode<T>[]>
   return collectChildren<T & { urlAlias?: string | null }>(clientOf(options), walkOptions);
 }
 
+/**
+ * The options of {@link exponentialDocusaurusPlugin}: the walk options, a `name` for the plugin, and a `transform`
+ * from the nodes to the global data (whose result must be JSON).
+ *
+ * @example
+ * ```ts
+ * import type { ExponentialPluginOptions } from '@exponentialcms/docusaurus';
+ *
+ * const options: ExponentialPluginOptions<{ name: string }, { label: string; to: string }[]> = {
+ *   url: 'https://www.example.com',
+ *   parentId: 89,
+ *   selection: 'name',
+ *   name: 'exponential-menu',
+ *   transform: (nodes) => nodes.map((n) => ({ label: n.name, to: `/${n.urlAlias ?? n.id}` })),
+ * };
+ * ```
+ */
 export interface ExponentialPluginOptions<T = Record<string, unknown>, R = ExponentialNode<T>[]> extends ExponentialWalkOptions {
   /** The plugin's name (two instances need two names, and Docusaurus's `id` option). Default: exponential. */
   name?: string;
@@ -86,7 +138,20 @@ export interface ExponentialPluginOptions<T = Record<string, unknown>, R = Expon
   transform?: (nodes: ExponentialNode<T>[]) => R | Promise<R>;
 }
 
-/** The part of a Docusaurus plugin this package returns. */
+/**
+ * The part of a Docusaurus plugin this package returns: its `name`, `loadContent()` (the walk, then `transform`) and
+ * `contentLoaded()` (calls `actions.setGlobalData(content)`). Docusaurus's own types are not imported, so the package
+ * never installs `@docusaurus/*`.
+ *
+ * @example
+ * ```ts
+ * import { exponentialDocusaurusPlugin, type DocusaurusPluginLike, type ExponentialNode } from '@exponentialcms/docusaurus';
+ *
+ * const plugin: DocusaurusPluginLike<ExponentialNode[]> = exponentialDocusaurusPlugin({}, { client, parentId: 89, selection: 'name' });
+ * const content = await plugin.loadContent();
+ * await plugin.contentLoaded({ content, actions: { setGlobalData: (data) => console.log(data) } });
+ * ```
+ */
 export interface DocusaurusPluginLike<R> {
   name: string;
   loadContent(): Promise<R>;
@@ -94,10 +159,24 @@ export interface DocusaurusPluginLike<R> {
 }
 
 /**
- * A Docusaurus plugin that reads every content below a node in loadContent (a failed walk fails the build) and makes
- * it global data (useGlobalData / usePluginData('exponential-docusaurus-plugin') in components).
+ * A Docusaurus 3 plugin that reads every content below a node in `loadContent` (an incomplete or failed walk fails
+ * the build) and makes it global data in `contentLoaded`, for `usePluginData(name)` in components. The plugin's name
+ * is `exponential-docusaurus-plugin` unless `name` says otherwise; a second instance needs another `name` and
+ * Docusaurus's `id` option.
  *
- *   plugins: [[exponentialDocusaurusPlugin, { url: 'https://www.example.com', parentId: 89, selection: 'name urlAlias' }]]
+ * @param _context - The Docusaurus load context (not used).
+ * @param options - See {@link ExponentialPluginOptions}.
+ * @throws TypeError at once when the options hold an `apiKey`.
+ *
+ * @example
+ * ```ts
+ * // docusaurus.config.ts
+ * import { exponentialDocusaurusPlugin } from '@exponentialcms/docusaurus';
+ *
+ * export default {
+ *   plugins: [[exponentialDocusaurusPlugin, { url: 'https://www.example.com', siteaccess: 'site', parentId: 89, selection: 'name urlAlias' }]],
+ * };
+ * ```
  */
 export function exponentialDocusaurusPlugin<T = Record<string, unknown>, R = ExponentialNode<T>[]>(
   _context: unknown,
@@ -119,7 +198,26 @@ export function exponentialDocusaurusPlugin<T = Record<string, unknown>, R = Exp
   };
 }
 
-/** The file operations of the exporter (node:fs/promises fits; tests pass a fake). */
+/**
+ * The file operations of the exporter. `node:fs/promises` fits and is used when you pass nothing; pass your own for
+ * tests, a dry run or another storage.
+ *
+ * @example
+ * ```ts
+ * import { writeFile } from 'node:fs/promises';
+ * import * as fs from 'node:fs/promises';
+ * import type { FsLike } from '@exponentialcms/docusaurus';
+ *
+ * // log every write, do the rest with node:fs
+ * const logged: FsLike = {
+ *   ...fs,
+ *   async writeFile(path, data, options) {
+ *     console.log('write', path);
+ *     await writeFile(path, data, options);
+ *   },
+ * };
+ * ```
+ */
 export interface FsLike {
   readFile(path: string, encoding: 'utf8'): Promise<string>;
   /** Called with flag 'wx' for the temporary files of the manifest. */
@@ -130,7 +228,18 @@ export interface FsLike {
   lstat(path: string): Promise<{ isSymbolicLink(): boolean }>;
 }
 
-/** The path functions of the exporter (node:path fits). */
+/**
+ * The path functions of the exporter. `node:path` fits and is used when you pass nothing; `node:path`'s `posix`
+ * gives the same paths on every system.
+ *
+ * @example
+ * ```ts
+ * import * as path from 'node:path';
+ * import type { PathLike } from '@exponentialcms/docusaurus';
+ *
+ * const posix: PathLike = path.posix;
+ * ```
+ */
 export interface PathLike {
   resolve(...paths: string[]): string;
   relative(from: string, to: string): string;
@@ -139,6 +248,28 @@ export interface PathLike {
   sep: string;
 }
 
+/**
+ * The options of {@link writeMarkdownDocs}: the walk options, the output folder, how each content becomes a file
+ * (title, body, frontmatter, slug, extension), the rich text rendering, the manifest name, and the file system.
+ *
+ * @example
+ * ```ts
+ * import type { WriteMarkdownDocsOptions } from '@exponentialcms/docusaurus';
+ *
+ * type Page = { name: string; priority: number; body: { xml: string } | null };
+ * const options: WriteMarkdownDocsOptions<Page> = {
+ *   client,
+ *   parentId: 120,
+ *   depth: 5,
+ *   outDir: 'docs/handbook',
+ *   stripPrefix: 'handbook',
+ *   selection: 'name priority ... on documentation_page { body { xml } }',
+ *   richText: (node) => node.body,
+ *   frontmatter: (node) => ({ sidebar_position: node.priority }),
+ *   headingOffset: 1,
+ * };
+ * ```
+ */
 export interface WriteMarkdownDocsOptions<T = Record<string, unknown>> extends ExponentialWalkOptions {
   /** The folder the files go into (e.g. docs/handbook); nothing is written or removed outside it. */
   outDir: string;
@@ -162,6 +293,18 @@ export interface WriteMarkdownDocsOptions<T = Record<string, unknown>> extends E
   path?: PathLike;
 }
 
+/**
+ * What an export did: the files written and the files of the last export that were removed, both relative to
+ * `outDir`.
+ *
+ * @example
+ * ```ts
+ * import { writeMarkdownDocs, type WriteMarkdownDocsResult } from '@exponentialcms/docusaurus';
+ *
+ * const result: WriteMarkdownDocsResult = await writeMarkdownDocs({ client, parentId: 120, outDir: 'docs/handbook', selection: 'name' });
+ * console.log(`${result.written.length} written, ${result.removed.length} removed`);
+ * ```
+ */
 export interface WriteMarkdownDocsResult {
   /** The files written, relative to outDir. */
   written: string[];
@@ -191,12 +334,34 @@ function errorCode(error: unknown): unknown {
 }
 
 /**
- * Exports the content below a node as Markdown files with frontmatter. The walk must reach the end before anything is
- * written. Files of the last export (listed in the manifest) that are gone now are removed; nothing else is ever
- * removed, nothing is written outside outDir, and a file the exporter did not write is never overwritten.
+ * Exports the content below a node as Markdown docs with frontmatter, for a `prebuild` step. The walk must reach the
+ * end before anything is written. Files of the last export (its manifest, `.exponential-manifest.json` in `outDir`) that
+ * are gone now are removed; nothing else is ever removed, nothing is written outside `outDir` or through a symbolic
+ * link, and a file the exporter did not write is never overwritten (the export stops instead).
  *
- *   const { written, removed } = await writeMarkdownDocs({ client, parentId: 120, outDir: 'docs/handbook',
- *     selection: 'name ... on documentation_page { body { xml } }', richText: (n) => n.body, stripPrefix: 'handbook' });
+ * @param options - See {@link WriteMarkdownDocsOptions}.
+ * @returns The files written and removed.
+ * @throws TypeError for an invalid `extension`, `manifest` or credentials option; Error for an incomplete walk, a file
+ * in the way, two contents mapping to one file, an unsafe slug or a symbolic link.
+ *
+ * @example
+ * ```ts
+ * // scripts/export-docs.mts, run by "prebuild"
+ * import { createClient } from '@exponentialcms/client';
+ * import { writeMarkdownDocs } from '@exponentialcms/docusaurus';
+ *
+ * const handbook = createClient({ url: 'https://www.example.com', siteaccess: 'site' });
+ * const { written, removed } = await writeMarkdownDocs<{ body: { xml: string } | null }>({
+ *   client: handbook,
+ *   parentId: 120,
+ *   depth: 5,
+ *   outDir: 'docs/handbook',
+ *   stripPrefix: 'handbook',
+ *   selection: 'name ... on documentation_page { body { xml } }',
+ *   richText: (node) => node.body,
+ * });
+ * console.log(`${written.length} docs written, ${removed.length} removed`);
+ * ```
  */
 export async function writeMarkdownDocs<T = Record<string, unknown>>(options: WriteMarkdownDocsOptions<T>): Promise<WriteMarkdownDocsResult> {
   const { fs, path } = await loadNodeModules(options);

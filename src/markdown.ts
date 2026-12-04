@@ -5,7 +5,20 @@
 
 import { parseRichText, type RichTextDocument } from '@exponentialcms/richtext';
 
-/** A rich text value: the XML, a RichText field ({ xml }), or a parsed document. */
+/**
+ * A rich text value as `richText` of the exporter may return it: the stored XML of an `ezxmltext` field, a
+ * `RichText` field as the API answers it (`{ xml }`), a document parsed with `parseRichText()`, or nothing (an empty
+ * body).
+ *
+ * @example
+ * ```ts
+ * import type { RichTextInput } from '@exponentialcms/docusaurus';
+ *
+ * const fromXml: RichTextInput = '<section><paragraph>Hello</paragraph></section>';
+ * const fromField: RichTextInput = { xml: '<section><paragraph>Hello</paragraph></section>' };
+ * const empty: RichTextInput = null;
+ * ```
+ */
 export type RichTextInput = string | { xml?: string | null } | RichTextDocument | null | undefined;
 
 export function documentOf(value: RichTextInput): RichTextDocument {
@@ -15,10 +28,22 @@ export function documentOf(value: RichTextInput): RichTextDocument {
 }
 
 /**
- * Markdown made safe for MDX: outside fenced code, { } and < are escaped, a leading colon is escaped (no admonition),
- * and a line that starts with import or export starts with a character reference instead. Code blocks keep their text.
+ * Markdown made safe for MDX, which Docusaurus 3 uses for `.md` and `.mdx` files. Outside fenced code blocks, `{`,
+ * `}` and `<` get a backslash (an escape pair that is already there stays as it is), a colon at the start of a line is
+ * escaped (no `:::` admonition), and a line starting with `import` or `export` starts with a character reference
+ * (`&#105;mport`). Fenced code keeps its text. Inline code spans are escaped too, so MDX would show backslashes in
+ * them; the rich text renderer never writes inline code.
  *
- *   mdxSafeMarkdown('Use {props} and <Tag>'); // 'Use \\{props\\} and \\<Tag>'
+ * @param markdown - Markdown text.
+ * @returns The same text, safe to put into a doc.
+ *
+ * @example
+ * ```ts
+ * import { mdxSafeMarkdown } from '@exponentialcms/docusaurus';
+ *
+ * mdxSafeMarkdown('Use {props} and <Tag>');  // 'Use \\{props\\} and \\<Tag>'
+ * mdxSafeMarkdown('import x from "y"');      // '&#105;mport x from "y"'
+ * ```
  */
 export function mdxSafeMarkdown(markdown: string): string {
   let fence: string | null = null;
@@ -47,8 +72,22 @@ export function mdxSafeMarkdown(markdown: string): string {
 
 const KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/** A YAML scalar: a double-quoted string (JSON escapes, plus \u escapes for DEL, the C1 controls, the line separators,
- * the byte order mark and the two noncharacters), a finite number, a boolean or null. */
+/**
+ * A YAML scalar for a frontmatter value: a string as a double-quoted scalar (JSON escapes, plus `\\u` escapes for
+ * DEL, the C1 controls, U+2028, U+2029, U+FEFF, U+FFFE and U+FFFF), a finite number, `true`/`false`, or `null`.
+ *
+ * @param value - The value.
+ * @throws TypeError for a number that is not finite.
+ *
+ * @example
+ * ```ts
+ * import { yamlScalar } from '@exponentialcms/docusaurus';
+ *
+ * yamlScalar('a: b # c');  // '"a: b # c"'
+ * yamlScalar(2);           // '2'
+ * yamlScalar(null);        // 'null'
+ * ```
+ */
 export function yamlScalar(value: string | number | boolean | null): string {
   if (value === null) return 'null';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
@@ -60,9 +99,19 @@ export function yamlScalar(value: string | number | boolean | null): string {
 }
 
 /**
- * A frontmatter block: keys must be identifiers, values scalars (quoted and escaped).
+ * A frontmatter block (`---` lines) from keys and scalar values, each value written by {@link yamlScalar}. Keys must be
+ * identifiers (`sidebar_position`, not `sidebar-position`); arrays and objects are not allowed.
  *
- *   frontmatter({ title: 'A "quoted" title', sidebar_position: 2 }); // '---\ntitle: "A \\"quoted\\" title"\nsidebar_position: 2\n---\n'
+ * @param values - The keys and values, in order.
+ * @throws TypeError for a key that is not an identifier, or a number that is not finite.
+ *
+ * @example
+ * ```ts
+ * import { frontmatter } from '@exponentialcms/docusaurus';
+ *
+ * frontmatter({ title: 'A "quoted" title', sidebar_position: 2 });
+ * // '---\ntitle: "A \\"quoted\\" title"\nsidebar_position: 2\n---\n'
+ * ```
  */
 export function frontmatter(values: Record<string, string | number | boolean | null>): string {
   const lines = ['---'];

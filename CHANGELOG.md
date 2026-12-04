@@ -2,6 +2,9 @@
 
 ## 1.0.0 (not released yet)
 
+- Updated: documentation: a guide per topic, deep dives on the exporter, the plugin, MDX safety and rebuilds, an API
+  reference generated from TSDoc with an example for every export, and 10 runnable examples against a mock site; CI
+  checks every code block of the documentation and runs the examples.
 - Added: `exponentialDocusaurusPlugin()`: `loadContent` on `collectChildren`, `contentLoaded` with `setGlobalData`.
 - Added: `writeMarkdownDocs()`: Markdown docs with escaped frontmatter and MDX-safe bodies, written only after a
   complete walk, never outside `outDir`, removing only files of its manifest.

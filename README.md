@@ -89,7 +89,51 @@ const nodes = usePluginData('exponential-docusaurus-plugin');
 - Values travel as GraphQL variables; selections are checked with `checkSelection`. Global data ends up in the client
   bundle: put only what pages show into it, never a key.
 
-More in [docs/guide.md](docs/guide.md).
+## Features
+
+- **Two ways in:** content exported as Docusaurus docs (sidebars, search, versioning), or loaded as global data for
+  components.
+- **Complete or nothing:** every page is read with cursors before anything is written; an incomplete walk fails the
+  build instead of publishing half a site.
+- **Safe files:** safe slugs, nothing outside `outDir`, no writing through links, only its own files replaced or
+  removed (a manifest), a manifest that survives a crash.
+- **Safe text:** MDX-safe bodies and quoted YAML frontmatter, so CMS text can never run as JavaScript or JSX.
+- **No key in the browser:** no `apiKey` option; `apiKeyEnv` or a client of yours.
+- **Every walk option:** classes, depth, language, page size, sorting, `maxPages`.
+- **Testable:** inject a file system and a client; no import of `@docusaurus/*`.
+
+## Compatibility
+
+| | Supported | Tested in CI |
+|---|---|---|
+| Node.js | 20, 22, 24 | yes |
+| Docusaurus | 3.x | no (the lifecycle is driven by the examples) |
+| Peers | `@exponentialcms/client`, `@exponentialcms/query`, `@exponentialcms/richtext` ^1.0.0 | yes |
+| Module formats | ESM and CommonJS, typed | yes |
+| Exponential | 6.0 and later, GraphQL API on | daily live job |
+
+## Documentation
+
+Start at **[docs/README.md](docs/README.md)** (reading paths for beginners, Docusaurus developers, operations and
+maintainers).
+
+| | |
+|---|---|
+| [Getting started](docs/getting-started.md) | the first hour |
+| [Configuration](docs/configuration.md) | every option |
+| [API reference](docs/api-reference.md) | every export, generated from the source |
+| [The exporter](docs/exporter.md), [The plugin](docs/plugin.md), [MDX and frontmatter](docs/mdx-and-frontmatter.md), [Rebuilds](docs/rebuild-on-webhooks.md) | deep dives |
+| [Authentication](docs/authentication.md), [Errors](docs/errors-and-retries.md), [Security](docs/security.md), [Performance](docs/performance.md) | operations |
+| [Languages](docs/i18n.md), [Testing](docs/testing.md), [Troubleshooting](docs/troubleshooting.md), [FAQ](docs/faq.md) | help |
+| [Exponential background](docs/exponential-background.md), [Glossary](docs/glossary.md), [Upgrading](docs/upgrading.md), [Maintainers](docs/maintainers.md) | reference |
+| [Examples](examples/README.md) | 10 runnable programs |
+
+## Development
+
+```bash
+npm ci
+npm run lint && npm run typecheck && npm test && npm run build && npm run docs:check && npm run examples
+```
 
 ## License
 

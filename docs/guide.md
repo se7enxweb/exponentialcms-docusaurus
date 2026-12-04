@@ -1,5 +1,16 @@
 # Guide: Exponential with Docusaurus 3
 
+**What this is.** The one-page tour of the package: both ways in, the client, the exporter's promises, MDX safety, global
+data, rebuilds and common errors, each in brief with links to the deep dives. **When to use it.** For an overview before
+the details in [exporter.md](exporter.md), [plugin.md](plugin.md) and [mdx-and-frontmatter.md](mdx-and-frontmatter.md).
+
+Quick example:
+
+```js
+import { writeMarkdownDocs } from '@exponentialcms/docusaurus';
+await writeMarkdownDocs({ url: 'https://www.example.com', parentId: 120, outDir: 'docs/handbook', selection: 'name' });
+```
+
 There are two ways to bring content in:
 
 - **Export as docs** (`writeMarkdownDocs`): content becomes `.md` / `.mdx` files in a docs folder before the build.
@@ -78,7 +89,8 @@ so the build fails instead of showing a partial list.
 ## Revalidation with webhooks
 
 A Docusaurus site is rebuilt, not revalidated: point the site's webhook at a function that checks the signature with
-`createWebhookReceiver()` of the client (read the body raw) and starts your build, which runs the export first.
+`createWebhookReceiver()` of the client (read the body raw) and starts your build, which runs the export first. See
+[rebuild-on-webhooks.md](rebuild-on-webhooks.md).
 
 ## Troubleshooting
 
