@@ -46,6 +46,12 @@ export default {
 };
 ```
 
+For protected content, name the environment variable that holds the key (`apiKeyEnv: 'EXPONENTIAL_API_KEY'`) or pass
+a `client` made with `apiKey(process.env.EXPONENTIAL_API_KEY)`. There is no option for the key itself: Docusaurus
+serializes plugin options into the site configuration that every browser downloads (`useDocusaurusContext()`), so a
+key there would be public. `apiKeyEnv` is read only when the content is loaded, in Node; a client's auth is a function,
+which that serialization leaves out.
+
 ```jsx
 import { usePluginData } from '@docusaurus/useGlobalData';
 const nodes = usePluginData('exponential-docusaurus-plugin');
@@ -55,8 +61,8 @@ const nodes = usePluginData('exponential-docusaurus-plugin');
 
 | Export | What it does |
 |---|---|
-| `exponentialDocusaurusPlugin(context, { client? \| url, siteaccess?, apiKey?, parentId, selection, ..., name?, transform? })` | `{ name, loadContent, contentLoaded }`: reads the content, `setGlobalData` |
-| `writeMarkdownDocs({ client? \| url, parentId, selection, outDir, extension?, title?, richText?, frontmatter?, slug?, stripPrefix?, resolveLink?, headingOffset?, manifest? })` | writes `.md`/`.mdx` files; returns `{ written, removed }` |
+| `exponentialDocusaurusPlugin(context, { client? \| url, siteaccess?, apiKeyEnv?, parentId, selection, ..., name?, transform? })` | `{ name, loadContent, contentLoaded }`: reads the content, `setGlobalData` |
+| `writeMarkdownDocs({ client? \| url, siteaccess?, apiKeyEnv?, parentId, selection, outDir, extension?, title?, richText?, frontmatter?, slug?, stripPrefix?, resolveLink?, headingOffset?, manifest? })` | writes `.md`/`.mdx` files; returns `{ written, removed }` |
 | `mdxSafeMarkdown(markdown)` | escapes `{`, `}`, `<` and leading `import`/`export` outside code |
 | `frontmatter(values)`, `yamlScalar(value)` | a frontmatter block with quoted, escaped values |
 | `safeSlug(urlAlias)` | safe path segments of a URL alias, or `null` |
@@ -65,12 +71,19 @@ const nodes = usePluginData('exponential-docusaurus-plugin');
 
 - Nothing is written until the walk reached the end; a failed walk writes and removes nothing.
 - Only files listed in the manifest of the last export (`.exponential-manifest.json` in `outDir`) are removed or
-  overwritten. A file the exporter did not write stops the export instead of being overwritten.
-- Nothing is written or removed outside `outDir`: file names are safe slugs (`a-z 0-9 . _ -` segments), and every
-  path, including the ones read from the manifest, is checked against `outDir`.
-- Frontmatter values are double-quoted YAML scalars with every special character escaped; keys must be identifiers.
-- Docusaurus parses Markdown with MDX: `{`, `}` and `<` are escaped outside code blocks, and a line starting with
-  `import` or `export` starts with a character reference, so content can never run as JavaScript or JSX.
+  overwritten. A file the exporter did not write stops the export instead of being overwritten. Before the first doc
+  is written, the manifest already lists the old and the new files, so an export that stops halfway still owns what
+  it wrote; at the end it lists exactly the new files. Both versions replace the manifest in one step (a new
+  temporary file, then rename).
+- Nothing is written or removed outside `outDir`: file names are safe slugs (`a-z 0-9 . _ -` segments), every path,
+  including the ones read from the manifest, is checked against `outDir`, and a symbolic link anywhere below
+  `outDir` on the way to a file (a folder or the file itself) stops the export before anything is written.
+- Frontmatter values are double-quoted YAML scalars with every special character escaped, including DEL, the C1
+  controls, the line separators, the byte order mark and U+FFFE/U+FFFF; keys must be identifiers.
+- Docusaurus parses Markdown with MDX: `{`, `}` and `<` are escaped outside code blocks, a line starting with
+  `import` or `export` starts with a character reference, and a leading colon is escaped (no `:::` admonitions), so
+  content can never run as JavaScript or JSX.
+- There is no `apiKey` option: plugin options ship to the browser. Use `apiKeyEnv` or a `client`.
 - Values travel as GraphQL variables; selections are checked with `checkSelection`. Global data ends up in the client
   bundle: put only what pages show into it, never a key.
 

@@ -15,8 +15,8 @@ export function documentOf(value: RichTextInput): RichTextDocument {
 }
 
 /**
- * Markdown made safe for MDX: outside fenced code, { } and < are escaped and a line that starts with import or export
- * starts with a character reference instead. Code blocks keep their text.
+ * Markdown made safe for MDX: outside fenced code, { } and < are escaped, a leading colon is escaped (no admonition),
+ * and a line that starts with import or export starts with a character reference instead. Code blocks keep their text.
  *
  *   mdxSafeMarkdown('Use {props} and <Tag>'); // 'Use \\{props\\} and \\<Tag>'
  */
@@ -38,6 +38,8 @@ export function mdxSafeMarkdown(markdown: string): string {
       return line
         // an escape pair (\\, \<) stays as it is; a bare brace or < gets a backslash
         .replace(/\\[\s\S]|[{}<]/g, (match) => (match.length === 2 ? match : `\\${match}`))
+        // a line starting with colons would open an admonition (:::note)
+        .replace(/^(\s*):/, '$1\\:')
         .replace(/^(\s*)(import|export)\b/, (_m, space: string, word: string) => `${space}&#${word.charCodeAt(0)};${word.slice(1)}`);
     })
     .join('\n');
@@ -45,7 +47,8 @@ export function mdxSafeMarkdown(markdown: string): string {
 
 const KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/** A YAML scalar: a double-quoted string (JSON escapes plus the line separators), a finite number, a boolean or null. */
+/** A YAML scalar: a double-quoted string (JSON escapes, plus \u escapes for DEL, the C1 controls, the line separators,
+ * the byte order mark and the two noncharacters), a finite number, a boolean or null. */
 export function yamlScalar(value: string | number | boolean | null): string {
   if (value === null) return 'null';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
@@ -53,7 +56,7 @@ export function yamlScalar(value: string | number | boolean | null): string {
     if (!Number.isFinite(value)) throw new TypeError('A frontmatter number must be finite');
     return String(value);
   }
-  return JSON.stringify(value).replace(/[\u0085\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return JSON.stringify(value).replace(/[\u007f-\u009f\u2028\u2029\ufeff\ufffe\uffff]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 /**

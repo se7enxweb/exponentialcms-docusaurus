@@ -9,8 +9,11 @@ There are two ways to bring content in:
 
 ## The client
 
-Both take `client` (a client of yours) or `url` with `siteaccess` and `apiKey`. A key belongs in the build's
-environment (`apiKey: process.env.EXPONENTIAL_API_KEY`); public content needs none.
+Both take `client` (a client of yours) or `url` with `siteaccess` and `apiKeyEnv` (the name of the environment
+variable that holds the key, read when the content is loaded). Public content needs no key. There is deliberately no
+option for the key itself: Docusaurus serializes plugin options into the site configuration that every browser
+downloads, so `apiKey` is refused. A `client` made with `apiKey(process.env.EXPONENTIAL_API_KEY)` works too: its auth
+is a function, which that serialization leaves out.
 
 ## Exporting docs
 
@@ -42,7 +45,11 @@ segments only, or `null` to leave a node out).
 2. **Only its own files.** It keeps the list of files it wrote in `outDir/.exponential-manifest.json`. On the next run,
    files of that list that are gone from the site are removed; nothing else is. A file in the way that is not on the
    list (a page you wrote by hand) stops the export with a message.
-3. **Only inside outDir.** Every path, also those read from the manifest, is checked; `../` cannot escape.
+3. **Only inside outDir.** Every path, also those read from the manifest, is checked; `../` cannot escape, and a
+   symbolic link below `outDir` (a folder on the way, or the file itself) stops the export before anything is written.
+4. **A manifest it can trust after a crash.** Before the first doc is written, the manifest lists the old and the new
+   files; after the export, exactly the new ones. Each version is written to a new temporary file and renamed over
+   the manifest, so it is never half written.
 
 Commit the manifest with the docs, or export into a folder that is not committed (add it to `.gitignore`) and run the
 export in CI before each build.
@@ -52,7 +59,8 @@ export in CI before each build.
 Docusaurus 3 parses `.md` and `.mdx` with MDX. In MDX, `{` starts a JavaScript expression, `<` a JSX element, and a
 line beginning with `import` or `export` is an ES module statement. The exporter therefore escapes `{`, `}` and `<`
 outside code blocks, and writes `&#105;mport` / `&#101;xport` at the start of such lines; the rendered text is the
-same. Frontmatter values are double-quoted YAML scalars, so `: `, `#`, `---` or a newline in a title cannot break the
+same. A colon at the start of a line is escaped, so content cannot open a `:::note` admonition. Frontmatter values are
+double-quoted YAML scalars (invisible and noncharacter code points as `\u` escapes), so `: `, `#`, `---` or a newline in a title cannot break the
 block.
 
 ## Global data

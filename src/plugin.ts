@@ -19,12 +19,19 @@ import { documentOf, frontmatter, mdxSafeMarkdown, type RichTextInput } from './
 import { safeSlug } from './slug.js';
 
 export interface ExponentialWalkOptions {
-  /** A client of yours; or url (+ siteaccess, apiKey) and one is made. */
+  /**
+   * A client of yours (recommended: it can carry an API key, since its auth is a function that the configuration's
+   * JSON leaves out); or url (+ siteaccess, apiKeyEnv) and one is made.
+   */
   client?: Pick<ExponentialClient, 'request'>;
   url?: string;
   siteaccess?: string;
-  /** A personal API key (expk_...) from the build's environment. */
-  apiKey?: string;
+  /**
+   * The name of the environment variable that holds a personal API key (EXPONENTIAL_API_KEY), read when the content
+   * is loaded. There is deliberately no option for the key itself: Docusaurus serializes plugin options into the site
+   * configuration that ships to every browser.
+   */
+  apiKeyEnv?: string;
   /** The node the content is below. */
   parentId: number;
   /** The fields of each content; id, remoteId, modified, location { id } and urlAlias are always read. */
@@ -41,12 +48,22 @@ export interface ExponentialWalkOptions {
 /** A node of the walk with its urlAlias. */
 export type ExponentialNode<T = Record<string, unknown>> = WalkedNode<T & { urlAlias?: string | null }>;
 
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 function clientOf(options: ExponentialWalkOptions): Pick<ExponentialClient, 'request'> {
+  if ((options as { apiKey?: unknown }).apiKey !== undefined) {
+    throw new TypeError('exponential: there is no apiKey option (plugin options ship to the browser); use apiKeyEnv or a client');
+  }
   if (options.client) return options.client;
   if (!options.url) throw new TypeError('exponential: give a client or a url');
   const settings: ClientOptions = { url: options.url };
   if (options.siteaccess) settings.siteaccess = options.siteaccess;
-  if (options.apiKey) settings.auth = apiKey(options.apiKey);
+  if (options.apiKeyEnv !== undefined) {
+    if (!ENV_NAME.test(options.apiKeyEnv)) throw new TypeError(`exponential: ${options.apiKeyEnv} is not an environment variable name`);
+    const key = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[options.apiKeyEnv];
+    if (!key) throw new TypeError(`exponential: the environment variable ${options.apiKeyEnv} is not set`);
+    settings.auth = apiKey(key);
+  }
   return createClient(settings);
 }
 
@@ -86,6 +103,10 @@ export function exponentialDocusaurusPlugin<T = Record<string, unknown>, R = Exp
   _context: unknown,
   options: ExponentialPluginOptions<T, R>,
 ): DocusaurusPluginLike<R> {
+  // refuse at once: Docusaurus has already put the options into the configuration that ships to browsers
+  if ((options as { apiKey?: unknown }).apiKey !== undefined) {
+    throw new TypeError('exponential: there is no apiKey option (plugin options ship to the browser); use apiKeyEnv or a client');
+  }
   return {
     name: options.name ?? 'exponential-docusaurus-plugin',
     async loadContent() {
@@ -101,9 +122,12 @@ export function exponentialDocusaurusPlugin<T = Record<string, unknown>, R = Exp
 /** The file operations of the exporter (node:fs/promises fits; tests pass a fake). */
 export interface FsLike {
   readFile(path: string, encoding: 'utf8'): Promise<string>;
-  writeFile(path: string, data: string, encoding: 'utf8'): Promise<void>;
+  /** Called with flag 'wx' for the temporary files of the manifest. */
+  writeFile(path: string, data: string, options: { encoding: 'utf8'; flag?: 'wx' }): Promise<void>;
   mkdir(path: string, options: { recursive: true }): Promise<unknown>;
   unlink(path: string): Promise<void>;
+  rename(from: string, to: string): Promise<void>;
+  lstat(path: string): Promise<{ isSymbolicLink(): boolean }>;
 }
 
 /** The path functions of the exporter (node:path fits). */
@@ -251,12 +275,47 @@ export async function writeMarkdownDocs<T = Record<string, unknown>>(options: Wr
     throw new Error(`exponential: ${file} exists and was not written by this exporter; it is left alone (move it, or choose another outDir)`);
   }
 
-  // 4. write, then remove what is gone, then the manifest
+  // no symbolic link below outDir on the way to anything written or removed: a link would lead outside it
+  const assertNoLinks = async (relativePath: string): Promise<void> => {
+    let current = root;
+    for (const part of relativePath.split('/')) {
+      current = path.resolve(current, part);
+      let link: boolean;
+      try {
+        link = (await fs.lstat(current)).isSymbolicLink();
+      } catch (error) {
+        if (errorCode(error) === 'ENOENT') return;
+        throw error;
+      }
+      if (link) throw new Error(`exponential: ${path.relative(root, current)} is a symbolic link; the exporter never writes or removes through links`);
+    }
+  };
+  for (const file of new Set([...files.keys(), ...previous, manifestName])) await assertNoLinks(file);
+
+  // a manifest is replaced in one step: a new temporary file ('wx': never an existing file or a link), then rename
+  const writeManifest = async (list: string[]): Promise<void> => {
+    const random = new Uint8Array(8);
+    globalThis.crypto.getRandomValues(random);
+    const temporary = `${manifestPath}.${[...random].map((b) => b.toString(16).padStart(2, '0')).join('')}.tmp`;
+    const manifest: Manifest = { v: 1, files: list };
+    await fs.writeFile(temporary, `${JSON.stringify(manifest, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+    try {
+      await fs.rename(temporary, manifestPath);
+    } catch (error) {
+      await fs.unlink(temporary).catch(() => undefined);
+      throw error;
+    }
+  };
+
+  // 4. first a manifest of everything this run may leave behind (the last files and the new ones), so an export that
+  //    stops halfway still owns what it wrote; then write, remove what is gone, and the final manifest
+  const written = [...files.keys()];
   await fs.mkdir(root, { recursive: true });
+  await writeManifest([...new Set([...previous, ...written])]);
   for (const [file, text] of files) {
     const target = path.resolve(root, file);
     await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, text, 'utf8');
+    await fs.writeFile(target, text, { encoding: 'utf8' });
   }
   const removed: string[] = [];
   for (const file of previous) {
@@ -270,8 +329,6 @@ export async function writeMarkdownDocs<T = Record<string, unknown>>(options: Wr
       if (errorCode(error) !== 'ENOENT') throw error;
     }
   }
-  const written = [...files.keys()];
-  const manifest: Manifest = { v: 1, files: written };
-  await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  await writeManifest(written);
   return { written, removed };
 }

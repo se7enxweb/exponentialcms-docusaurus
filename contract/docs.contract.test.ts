@@ -23,6 +23,12 @@ test('the plugin and the exporter read the children of the root of the siteacces
       return text;
     },
     writeFile: async (path, data) => void files.set(path, data),
+    rename: async (from, to) => {
+      const text = files.get(from);
+      if (text !== undefined) files.set(to, text);
+      files.delete(from);
+    },
+    lstat: async () => ({ isSymbolicLink: () => false }),
     mkdir: async () => undefined,
     unlink: async (path) => void files.delete(path),
   };

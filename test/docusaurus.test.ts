@@ -11,23 +11,42 @@ function clientOf(pages: unknown[]) {
   return { calls, request: async <T>(document: string, variables?: Record<string, unknown>) => (calls.push({ document, ...variables }), pages.shift() as T) };
 }
 
-function fakeFs(initial: Record<string, string> = {}): FsLike & { files: Map<string, string>; log: string[] } {
+function fakeFs(initial: Record<string, string> = {}, links: string[] = []): FsLike & { files: Map<string, string>; log: string[]; links: Set<string> } {
   const files = new Map(Object.entries(initial));
+  const linkSet = new Set(links);
   const log: string[] = [];
   const enoent = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+  const dirs = () => new Set([...files.keys(), ...linkSet].flatMap((f) => f.split('/').slice(1, -1).map((_, i, parts) => `/${parts.slice(0, i + 1).join('/')}`)));
   return {
     files,
     log,
+    links: linkSet,
     readFile: async (path) => {
       const text = files.get(path);
       if (text === undefined) throw enoent();
       return text;
     },
-    writeFile: async (path, data) => void (log.push(`write ${path}`), files.set(path, data)),
+    writeFile: async (path, data, options) => {
+      log.push(`write ${path}${options.flag ? ` ${options.flag}` : ''}`);
+      if (options.flag === 'wx' && (files.has(path) || linkSet.has(path))) throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' });
+      files.set(path, data);
+    },
     mkdir: async () => undefined,
     unlink: async (path) => {
       log.push(`unlink ${path}`);
       if (!files.delete(path)) throw enoent();
+    },
+    rename: async (from, to) => {
+      const text = files.get(from);
+      if (text === undefined) throw enoent();
+      log.push(`rename ${from} ${to}`);
+      files.delete(from);
+      files.set(to, text);
+    },
+    lstat: async (path) => {
+      if (linkSet.has(path)) return { isSymbolicLink: () => true };
+      if (files.has(path) || dirs().has(path)) return { isSymbolicLink: () => false };
+      throw enoent();
     },
   };
 }
@@ -136,4 +155,62 @@ test('slugs, duplicates and options are checked', async () => {
   const result = await writeMarkdownDocs({ ...base, client: two(), slug: (n) => (n.id === 1 ? `guide/item-${n.id}` : null), title: (n) => `T${n.id}` });
   assert.deepEqual(result.written, ['guide/item-1.md']);
   assert.match(fs.files.get('/site/docs/guide/item-1.md') ?? '', /title: "T1"/);
+});
+
+test('review: no apiKey option, apiKeyEnv reads the environment when content is loaded', async () => {
+  assert.throws(() => exponentialDocusaurusPlugin({}, { url: 'https://x', apiKey: 'expk_1_x', parentId: 1, selection: 'name' } as never), /no apiKey option .*browser/);
+  await assert.rejects(writeMarkdownDocs({ fs: fakeFs(), path, url: 'https://x', apiKey: 'expk_1_x', parentId: 1, outDir: 'docs', selection: 'name' } as never), /no apiKey option/);
+  const plugin = exponentialDocusaurusPlugin({}, { url: 'https://x', apiKeyEnv: 'EXPONENTIAL_DOCS_TEST_KEY', parentId: 1, selection: 'name' });
+  await assert.rejects(plugin.loadContent(), /EXPONENTIAL_DOCS_TEST_KEY is not set/);
+  await assert.rejects(exponentialDocusaurusPlugin({}, { url: 'https://x', apiKeyEnv: 'bad-name', parentId: 1, selection: 'name' }).loadContent(), /not an environment variable name/);
+  const seen: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (_input, init) => {
+    seen.push(new Headers(init?.headers).get('authorization') ?? '');
+    return new Response(JSON.stringify({ data: page([node(1, 'a')], null) }), { headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    process.env['EXPONENTIAL_DOCS_TEST_KEY'] = 'expk_1_env';
+    assert.equal((await plugin.loadContent()).length, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env['EXPONENTIAL_DOCS_TEST_KEY'];
+  }
+  assert.deepEqual(seen, ['Bearer expk_1_env']);
+});
+
+test('review: the manifest lists old and new files before any doc is written, and is replaced atomically', async () => {
+  const fs = fakeFs();
+  const base = { fs, path, parentId: 1, outDir: 'docs', selection: 'name' };
+  await writeMarkdownDocs({ ...base, client: clientOf([page([node(1, 'a')], null)]) });
+  fs.log.length = 0;
+  const failing: FsLike = { ...fs, writeFile: async (p, d, o) => (p.endsWith('c.md') ? Promise.reject(new Error('disk full')) : fs.writeFile(p, d, o)) };
+  await assert.rejects(writeMarkdownDocs({ ...base, fs: failing, client: clientOf([page([node(2, 'b'), node(3, 'c')], null)]) }), /disk full/);
+  assert.deepEqual(JSON.parse(fs.files.get('/site/docs/.exponential-manifest.json') ?? '{}').files, ['a.md', 'b.md', 'c.md'], 'the export that stopped still owns what it may have written');
+  assert.match(fs.log[0] ?? '', /^write \/site\/docs\/\.exponential-manifest\.json\.[0-9a-f]{16}\.tmp wx$/);
+  assert.match(fs.log[1] ?? '', /^rename .*\.tmp \/site\/docs\/\.exponential-manifest\.json$/);
+  assert.equal(fs.log[2], 'write /site/docs/b.md');
+  // the next complete run removes a.md, keeps b.md as its own, and ends with the exact list
+  const result = await writeMarkdownDocs({ ...base, client: clientOf([page([node(2, 'b')], null)]) });
+  assert.deepEqual(result, { written: ['b.md'], removed: ['a.md'] });
+  assert.deepEqual(JSON.parse(fs.files.get('/site/docs/.exponential-manifest.json') ?? '{}').files, ['b.md']);
+  assert.ok(![...fs.files.keys()].some((f) => f.endsWith('.tmp')));
+});
+
+test('review: symbolic links below outDir are refused before anything is written', async () => {
+  for (const link of ['/site/docs/guide', '/site/docs/guide/a.md', '/site/docs/.exponential-manifest.json', '/site/docs/old.md']) {
+    const fs = fakeFs({ '/site/docs/.exponential-manifest.json': JSON.stringify({ v: 1, files: ['old.md'] }) }, [link]);
+    fs.log.length = 0;
+    await assert.rejects(writeMarkdownDocs({ fs, path, client: clientOf([page([node(1, 'guide/a')], null)]), parentId: 1, outDir: 'docs', selection: 'name' }), /is a symbolic link/, link);
+    assert.deepEqual(fs.log, [], link);
+  }
+});
+
+test('review: YAML escapes invisible and noncharacter code points; MDX escapes leading colons', () => {
+  for (const char of ['\u007f', '\u0085', '\u009f', '\ufeff', '\ufffe', '\uffff', '\u2029']) {
+    const out = yamlScalar(`a${char}b`);
+    assert.equal(out, `"a\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}b"`);
+    assert.equal(JSON.parse(out), `a${char}b`);
+  }
+  assert.equal(mdxSafeMarkdown(':::danger\n  :x\n```\n:::code\n```'), '\\:::danger\n  \\:x\n```\n:::code\n```');
 });
