@@ -31,7 +31,6 @@ console.log(data.node ? `ok: ${data.node.name}` : 'node 120 cannot be read: chec
 | Symptom | Cause | Fix |
 |---|---|---|
 | two `h1` on a page | the title is the page's `h1`, and the body starts with a first-level header | `headingOffset: 1` |
-| backslashes inside inline code | your own Markdown with inline code went through `mdxSafeMarkdown` | keep inline code out of it, or use fenced code |
 | `&#105;mport` visible | the file was opened as text, not rendered | it renders as "import" |
 | a link points to the CMS | rich text links keep their address | `resolveLink` to rewrite to site paths |
 | a link ends early at `)` | an old `@exponentialcms/richtext` | update it |

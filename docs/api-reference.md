@@ -207,6 +207,7 @@ interface ExponentialWalkOptions {
     maxPages?: number;
     sortField?: SortField;
     sortOrder?: SortOrder;
+    signal?: AbortSignal;
 }
 ```
 
@@ -225,6 +226,7 @@ interface ExponentialWalkOptions {
 | `maxPages?` | `number` |  |  |
 | `sortField?` | `SortField` |  |  |
 | `sortOrder?` | `SortOrder` |  |  |
+| `signal?` | `AbortSignal` |  | Cancels the walk: it is passed to every request and checked before each page. An aborted walk throws the signal's reason; `writeMarkdownDocs` then writes and removes nothing. |
 
 **Example**
 
@@ -265,6 +267,7 @@ interface FsLike {
     lstat(path: string): Promise<{
         isSymbolicLink(): boolean;
     }>;
+    rmdir?(path: string): Promise<void>;
 }
 ```
 
@@ -276,6 +279,7 @@ interface FsLike {
 | `unlink` | `Promise<void>` |  |  |
 | `rename` | `Promise<void>` |  |  |
 | `lstat` | `Promise<{ isSymbolicLink(): boolean }>` |  |  |
+| `rmdir?` | `Promise<void>` |  | Removes an empty folder (Node's `rmdir`): used to remove folders that removing files left empty. Optional: without it, folders stay. |
 
 **Example**
 
@@ -397,6 +401,7 @@ What an export did: the files written and the files of the last export that were
 interface WriteMarkdownDocsResult {
     written: string[];
     removed: string[];
+    removedFolders: string[];
 }
 ```
 
@@ -404,6 +409,7 @@ interface WriteMarkdownDocsResult {
 |---|---|---|---|
 | `written` | `string[]` |  | The files written, relative to outDir. |
 | `removed` | `string[]` |  | The files of the last export that are gone now and were removed, relative to outDir. |
+| `removedFolders` | `string[]` |  | The folders that removing those files left empty, removed too, relative to outDir (deepest first). |
 
 **Example**
 
@@ -449,8 +455,9 @@ frontmatter({ title: 'A "quoted" title', sidebar_position: 2 });
 Markdown made safe for MDX, which Docusaurus 3 uses for `.md` and `.mdx` files. Outside fenced code blocks, `{`,
 `}` and `<` get a backslash (an escape pair that is already there stays as it is), a colon at the start of a line is
 escaped (no `:::` admonition), and a line starting with `import` or `export` starts with a character reference
-(`&#105;mport`). Fenced code keeps its text. Inline code spans are escaped too, so MDX would show backslashes in
-them; the rich text renderer never writes inline code.
+(`&#105;mport`). Fenced code blocks and inline code spans keep their text: MDX shows code literally, so a backslash
+there would be shown as well. Indented (four-space) code is escaped like text, because MDX does not read indented
+lines as code. A backtick run that never closes on its line is plain text and is escaped.
 
 ```ts declaration
 function mdxSafeMarkdown(markdown: string): string;

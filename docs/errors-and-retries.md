@@ -99,5 +99,20 @@ const patient = createClient({ url: 'https://www.example.com', retry: { attempts
 await writeMarkdownDocs({ client: patient, parentId: 120, outDir: 'docs/handbook', selection: 'name' });
 ```
 
-A failed walk is never resumed: the next run starts again from the first page. There is no cancel option: the walk
-passes no `AbortSignal`, so a hung request ends only by the client's timeout.
+A failed walk is never resumed: the next run starts again from the first page.
+
+To cancel, pass `signal`. It goes to every request of the walk, so the page in flight stops too, and it is checked
+before each page and once more before the first file is written. An aborted export throws the signal's reason and
+writes and removes nothing; once writing has begun, the export finishes.
+
+```ts
+import { writeMarkdownDocs } from '@exponentialcms/docusaurus';
+
+await writeMarkdownDocs({
+  url: 'https://www.example.com',
+  parentId: 120,
+  outDir: 'docs/handbook',
+  selection: 'name',
+  signal: AbortSignal.timeout(120_000), // the whole export, every page included
+});
+```

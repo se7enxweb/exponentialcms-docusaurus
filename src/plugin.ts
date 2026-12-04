@@ -65,6 +65,11 @@ export interface ExponentialWalkOptions {
   maxPages?: number;
   sortField?: SortField;
   sortOrder?: SortOrder;
+  /**
+   * Cancels the walk: it is passed to every request and checked before each page. An aborted walk throws the signal's
+   * reason; `writeMarkdownDocs` then writes and removes nothing.
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -111,7 +116,14 @@ function walk<T>(options: ExponentialWalkOptions): Promise<ExponentialNode<T>[]>
   if (options.maxPages !== undefined) walkOptions.maxPages = options.maxPages;
   if (options.sortField !== undefined) walkOptions.sortField = options.sortField;
   if (options.sortOrder !== undefined) walkOptions.sortOrder = options.sortOrder;
-  return collectChildren<T & { urlAlias?: string | null }>(clientOf(options), walkOptions);
+  const client = clientOf(options);
+  const signal = options.signal;
+  if (signal) walkOptions.signal = signal;
+  // the walk checks the signal between pages; passing it to each request also cancels the page that is in flight
+  const requester: Pick<ExponentialClient, 'request'> = signal
+    ? { request: (document, variables, requestOptions) => client.request(document, variables, { ...requestOptions, signal }) }
+    : client;
+  return collectChildren<T & { urlAlias?: string | null }>(requester, walkOptions);
 }
 
 /**
@@ -226,6 +238,11 @@ export interface FsLike {
   unlink(path: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
   lstat(path: string): Promise<{ isSymbolicLink(): boolean }>;
+  /**
+   * Removes an empty folder (Node's `rmdir`): used to remove folders that removing files left empty. Optional: without
+   * it, folders stay.
+   */
+  rmdir?(path: string): Promise<void>;
 }
 
 /**
@@ -310,6 +327,8 @@ export interface WriteMarkdownDocsResult {
   written: string[];
   /** The files of the last export that are gone now and were removed, relative to outDir. */
   removed: string[];
+  /** The folders that removing those files left empty, removed too, relative to outDir (deepest first). */
+  removedFolders: string[];
 }
 
 interface Manifest {
@@ -474,6 +493,8 @@ export async function writeMarkdownDocs<T = Record<string, unknown>>(options: Wr
 
   // 4. first a manifest of everything this run may leave behind (the last files and the new ones), so an export that
   //    stops halfway still owns what it wrote; then write, remove what is gone, and the final manifest
+  // the last moment to cancel: from here on the export is written whole, never in part
+  options.signal?.throwIfAborted();
   const written = [...files.keys()];
   await fs.mkdir(root, { recursive: true });
   await writeManifest([...new Set([...previous, ...written])]);
@@ -494,6 +515,28 @@ export async function writeMarkdownDocs<T = Record<string, unknown>>(options: Wr
       if (errorCode(error) !== 'ENOENT') throw error;
     }
   }
+  // folders that removing files left empty: only below outDir (never outDir itself), never one with anything in it
+  // (rmdir refuses those), and never through a link (checked above for every removed file)
+  const removedFolders: string[] = [];
+  if (fs.rmdir) {
+    const candidates = new Set<string>();
+    for (const file of removed) {
+      const parts = file.split('/');
+      for (let n = parts.length - 1; n > 0; n--) candidates.add(parts.slice(0, n).join('/'));
+    }
+    const deepestFirst = [...candidates].sort((a, b) => b.split('/').length - a.split('/').length || b.localeCompare(a));
+    for (const folder of deepestFirst) {
+      const target = inside(folder);
+      if (!target) continue;
+      try {
+        await fs.rmdir(target);
+        removedFolders.push(folder);
+      } catch (error) {
+        const code = errorCode(error);
+        if (code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'ENOENT') throw error;
+      }
+    }
+  }
   await writeManifest(written);
-  return { written, removed };
+  return { written, removed, removedFolders };
 }

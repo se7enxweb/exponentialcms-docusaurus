@@ -1,6 +1,10 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- Updated: `mdxSafeMarkdown()` leaves inline code spans as they are, so MDX no longer shows backslashes in them.
+- Added: a `signal` option: it cancels the walk, reaches every request, and an aborted export writes and removes
+  nothing.
+- Updated: `writeMarkdownDocs()` removes the folders that removing docs left empty (`removedFolders`; `FsLike.rmdir`).
 
 - Updated: documentation: a guide per topic, deep dives on the exporter, the plugin, MDX safety and rebuilds, an API
   reference generated from TSDoc with an example for every export, and 10 runnable examples against a mock site; CI

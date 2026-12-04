@@ -19,8 +19,8 @@ assert.equal(
 );
 // escapes already there stay single
 assert.equal(mdxSafeMarkdown('\\{kept\\}'), '\\{kept\\}');
-// known limit: inline code is escaped too, so MDX shows the backslashes inside `...`
-assert.equal(mdxSafeMarkdown('`{x}`'), '`\\{x\\}`');
+// inline code keeps its text (MDX shows code literally); the text around it is escaped
+assert.equal(mdxSafeMarkdown('`{x}` and {y}'), '`{x}` and \\{y\\}');
 
 // the exporter does it for every body: braces, < and a leading "import" from the editors' text are harmless
 const dir = outDir('06');

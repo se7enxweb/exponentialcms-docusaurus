@@ -47,11 +47,12 @@ Outside fenced code blocks (```` ``` ```` and `~~~`, any length of at least thre
 Inside fenced blocks nothing changes: code keeps its braces. A fence closes with a line of at least as many of the same
 character.
 
-Known limits:
+Inline code spans keep their text too: `` `{x}` `` stays `` `{x}` ``, since MDX shows code literally. A span opens with
+a run of backticks and closes at the next run of the same length on the line (`` ``a ` b`` `` is one span); a run that
+never closes is plain text, and a backslash before a backtick makes it plain text.
 
-- **Inline code spans** are escaped too: `` `{x}` `` becomes `` `\{x\}` ``, and MDX shows the backslashes inside a
-  code span. The rich text renderer never writes inline code, so exported docs are not affected; Markdown of your own
-  may be.
+Worth knowing:
+
 - **Indented code blocks** (four spaces) are not recognized as code and are escaped; MDX does not support them anyway.
 - `>` is not escaped: on its own it is harmless in MDX.
 

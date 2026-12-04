@@ -20,5 +20,5 @@ starting with `import`/`export` an ES module statement, and `:::` an admonition.
 | `\{` (already escaped) | `\{` | `{` |
 | inside a fenced block | unchanged | unchanged |
 
-Known limit: inline code spans (`` `{x}` ``) are escaped too, and MDX shows backslashes inside code spans. The rich
-text renderer never writes inline code, so exported docs are not affected; Markdown of your own may be.
+Inline code spans (`` `{x}` ``) keep their text, as fenced blocks do: MDX shows code literally, so a backslash there
+would show. The text around them is escaped as usual.

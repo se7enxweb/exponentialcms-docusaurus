@@ -32,5 +32,6 @@ assert.equal(readFileSync(join(dir, 'my-notes.md'), 'utf8'), '# Mine\n');
 const manifest = JSON.parse(readFileSync(join(dir, '.exponential-manifest.json'), 'utf8')) as { files: string[] };
 assert.deepEqual(manifest.files.sort(), ['getting-started.md', 'templates-and-components.md']);
 
-// an empty folder is left behind when its last doc goes (Docusaurus ignores empty folders)
-assert.equal(existsSync(join(dir, 'templates-and-components')), true);
+// the folder its last doc left empty is removed too
+assert.deepEqual(second.removedFolders, ['templates-and-components']);
+assert.equal(existsSync(join(dir, 'templates-and-components')), false);

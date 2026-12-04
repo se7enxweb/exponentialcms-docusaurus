@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { posix } from 'node:path';
+import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { exponentialDocusaurusPlugin, frontmatter, mdxSafeMarkdown, writeMarkdownDocs, yamlScalar, type FsLike } from '../src/index.js';
 
 const page = (nodes: unknown[], next: string | null) => ({ children: { pageInfo: { hasNextPage: next !== null, endCursor: next }, nodes } });
@@ -99,7 +102,7 @@ test('writeMarkdownDocs writes frontmatter and MDX-safe bodies inside outDir, wi
     client, fs, path, parentId: 120, outDir: 'docs/handbook', selection: 'name ... on documentation_page { body { xml } }', stripPrefix: 'handbook/',
     richText: (n) => n.body, frontmatter: (n) => ({ sidebar_position: n.id }),
   });
-  assert.deepEqual(result, { written: ['getting-started.md', 'index.md', 'etc/passwd.md'], removed: [] });
+  assert.deepEqual(result, { written: ['getting-started.md', 'index.md', 'etc/passwd.md'], removed: [], removedFolders: [] });
   const doc = fs.files.get('/site/docs/handbook/getting-started.md') ?? '';
   assert.equal(doc.split('\n---\n')[0], '---\ntitle: "Getting \\"started\\""\nsidebar_position: 1\nexponential_content_id: 1\nexponential_location_id: 11\nexponential_modified: "2026-01-01T00:00:00Z"');
   assert.match(doc, /Props \\\{props\\\} \\<Tag\\> \\\{\\\{ x \\\}\\\}/);
@@ -121,7 +124,7 @@ test('only files of the last export are removed, and only after a complete walk'
   assert.deepEqual(fs.log, []);
   // a complete walk without b: b goes, the hand-written file stays
   const result = await writeMarkdownDocs({ ...base, client: clientOf([page([node(1, 'a')], null)]) });
-  assert.deepEqual(result, { written: ['a.mdx'], removed: ['b.mdx'] });
+  assert.deepEqual(result, { written: ['a.mdx'], removed: ['b.mdx'], removedFolders: [] });
   assert.equal(fs.files.get('/site/docs/mine.mdx'), 'written by hand');
   assert.ok(!fs.files.has('/site/docs/b.mdx'));
   // a file the exporter did not write is never overwritten
@@ -192,7 +195,7 @@ test('review: the manifest lists old and new files before any doc is written, an
   assert.equal(fs.log[2], 'write /site/docs/b.md');
   // the next complete run removes a.md, keeps b.md as its own, and ends with the exact list
   const result = await writeMarkdownDocs({ ...base, client: clientOf([page([node(2, 'b')], null)]) });
-  assert.deepEqual(result, { written: ['b.md'], removed: ['a.md'] });
+  assert.deepEqual(result, { written: ['b.md'], removed: ['a.md'], removedFolders: [] });
   assert.deepEqual(JSON.parse(fs.files.get('/site/docs/.exponential-manifest.json') ?? '{}').files, ['b.md']);
   assert.ok(![...fs.files.keys()].some((f) => f.endsWith('.tmp')));
 });
@@ -213,4 +216,61 @@ test('review: YAML escapes invisible and noncharacter code points; MDX escapes l
     assert.equal(JSON.parse(out), `a${char}b`);
   }
   assert.equal(mdxSafeMarkdown(':::danger\n  :x\n```\n:::code\n```'), '\\:::danger\n  \\:x\n```\n:::code\n```');
+});
+
+test('mdxSafeMarkdown leaves inline code spans as they are and escapes the text around them', () => {
+  assert.equal(mdxSafeMarkdown('Use `{props}` and {x} with `<Tag>`'), 'Use `{props}` and \\{x\\} with `<Tag>`');
+  // a span opened by two backticks closes only at two backticks; a single backtick inside it is code
+  assert.equal(mdxSafeMarkdown('``a ` {b}`` then {c}'), '``a ` {b}`` then \\{c\\}');
+  // a backtick run that never closes is text, so the brace after it is escaped
+  assert.equal(mdxSafeMarkdown('a ` {b}'), 'a ` \\{b\\}');
+  // an escaped backtick opens no span
+  assert.equal(mdxSafeMarkdown('\\`{a}`'), '\\`\\{a\\}`');
+  // line rules still apply outside code
+  assert.equal(mdxSafeMarkdown('import `x`'), '&#105;mport `x`');
+});
+
+test('the walk passes the signal to every request, and an aborted export writes and removes nothing', async () => {
+  const seen: unknown[] = [];
+  const controller = new AbortController();
+  const client = {
+    request: async <T>(_document: string, _variables?: Record<string, unknown>, options?: { signal?: AbortSignal }) => {
+      seen.push(options?.signal);
+      controller.abort(new Error('stopped'));
+      return page([node(1, 'a')], 'c1') as T;
+    },
+  };
+  const fs = fakeFs({ '/out/.exponential-manifest.json': JSON.stringify({ v: 1, files: ['old.md'] }), '/out/old.md': 'x' });
+  await assert.rejects(writeMarkdownDocs({ client, parentId: 2, selection: 'name', outDir: '/out', fs, path: posix, signal: controller.signal }), /stopped/);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0], controller.signal);
+  assert.deepEqual(fs.log, []);
+  assert.equal(fs.files.get('/out/old.md'), 'x');
+  // already aborted: not a single request
+  const again = clientOf([page([node(1, 'a')], null)]);
+  await assert.rejects(writeMarkdownDocs({ client: again, parentId: 2, selection: 'name', outDir: '/out', fs, path: posix, signal: AbortSignal.abort(new Error('early')) }), /early/);
+  assert.equal(again.calls.length, 0);
+});
+
+test('folders that removing files left empty are removed, inside outDir only, never one with other files', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'exp-docusaurus-'));
+  try {
+    const outDir = join(root, 'docs');
+    const run = (nodes: unknown[]) => writeMarkdownDocs({ client: clientOf([page(nodes, null)]), parentId: 2, selection: 'name', outDir });
+    await run([node(1, 'guide/deep/a'), node(2, 'guide/b'), node(3, 'notes/c')]);
+    await writeFile(join(outDir, 'notes', 'mine.md'), 'not written by the exporter');
+    const result = await run([node(2, 'guide/b')]);
+    assert.deepEqual(result.removed.sort(), ['guide/deep/a.md', 'notes/c.md']);
+    // guide/deep emptied and removed; guide still holds b.md; notes holds a file of someone else
+    assert.deepEqual(result.removedFolders, ['guide/deep']);
+    assert.deepEqual((await readdir(join(outDir, 'guide'))).sort(), ['b.md']);
+    assert.deepEqual(await readdir(join(outDir, 'notes')), ['mine.md']);
+    // outDir itself is never removed, even when the export leaves it with only its manifest
+    await mkdir(join(outDir, 'guide'), { recursive: true });
+    const last = await run([]);
+    assert.deepEqual(last.removedFolders, ['guide']);
+    assert.ok((await readdir(outDir)).includes('.exponential-manifest.json'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

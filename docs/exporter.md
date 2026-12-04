@@ -33,7 +33,8 @@ const { written, removed } = await writeMarkdownDocs({
    file (and to the manifest) is checked for symbolic links below `outDir`; one link stops the export.
 4. **Writing.** `outDir` is created; a manifest listing the old and the new files replaces the old one; every doc is
    written (its folders created); files of the old manifest that are not in the new export are removed; a manifest
-   listing exactly the new files replaces the first. The result lists what was written and removed.
+   listing exactly the new files replaces the first. Folders that removing files left empty are removed
+   too, deepest first. The result lists what was written and removed (`written`, `removed`, `removedFolders`).
 
 ## File names
 
@@ -110,6 +111,8 @@ behind; it is harmless and can be deleted.
 | no writing through links | every segment below `outDir` on the way to a file is checked with `lstat` |
 | your files are safe | only manifest entries are replaced or removed; any other file in the way stops the export |
 | no half-written manifest | temporary file plus rename |
+| a cancelled export changes nothing | `signal` is checked before each page and before the first write |
+| no empty folders left behind | a folder that removing docs left empty is removed (`removedFolders`); never `outDir` itself, never a folder with anything else in it |
 | no executable content | bodies are MDX-safe, frontmatter values are quoted YAML ([mdx-and-frontmatter.md](mdx-and-frontmatter.md)) |
 
 Not guaranteed:
@@ -117,7 +120,6 @@ Not guaranteed:
 - **Atomic docs.** Docs are written one by one; a crash leaves a mix of new and old docs (but a correct manifest).
   Export into a fresh folder and swap it if you need all-or-nothing.
 - **Concurrent exports into one folder.** Two exports at once can race on the manifest. Run one at a time.
-- **Empty folders** are not removed when their last doc goes.
 - **Case-insensitive file systems.** Default slugs are lower case, so they cannot clash by case; your own files with
   upper-case names can still be found by a doc's path on such systems, which then stops the export as "not written by
   this exporter".
@@ -161,7 +163,9 @@ console.log([...files.keys()]);
 ```
 
 The contract of each method is in [example 09](../examples/09-custom-fs/README.md). Missing files must reject with an
-error whose `code` is `'ENOENT'`; any other error is passed on and stops the export.
+error whose `code` is `'ENOENT'`; any other error is passed on and stops the export. `rmdir` is optional: give it
+(Node's `rmdir`, which refuses a folder that is not empty) and folders left empty are removed; leave it out and they
+stay.
 
 ## Limits
 

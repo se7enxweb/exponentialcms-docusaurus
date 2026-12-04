@@ -1,7 +1,7 @@
 # 10: Walk options
 
 **Shows:** the `ExponentialWalkOptions` both `exponentialDocusaurusPlugin()` and `writeMarkdownDocs()` take:
-`classes`, `depth`, `language`, `pageSize`, `maxPages`, `sortField`, `sortOrder`, and what is refused.
+`classes`, `depth`, `language`, `pageSize`, `maxPages`, `sortField`, `sortOrder`, `signal`, and what is refused.
 
 ```bash
 npm run build && npm run examples -- 10

@@ -27,12 +27,67 @@ export function documentOf(value: RichTextInput): RichTextDocument {
   return parseRichText(typeof value === 'string' ? value : '');
 }
 
+/** An escape pair (a backslash and the next character) stays as it is; a bare brace or `<` gets a backslash. */
+function escapeText(text: string): string {
+  return text.replace(/\\[\s\S]|[{}<]/g, (match) => (match.length === 2 ? match : `\\${match}`));
+}
+
+/**
+ * Escapes a line of text but not its inline code spans (CommonMark: a run of n backticks opens a span that the next run
+ * of exactly n backticks closes; a backslash before a backtick makes it plain text).
+ */
+function escapeOutsideCode(line: string): string {
+  let out = '';
+  let text = '';
+  let i = 0;
+  while (i < line.length) {
+    const char = line[i] as string;
+    if (char === '\\' && i + 1 < line.length) {
+      text += line.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (char !== '`') {
+      text += char;
+      i++;
+      continue;
+    }
+    let run = 1;
+    while (line[i + run] === '`') run++;
+    // the closing run: exactly as long, not part of a longer run
+    let close = -1;
+    for (let j = i + run; j < line.length; ) {
+      if (line[j] !== '`') {
+        j++;
+        continue;
+      }
+      let other = 1;
+      while (line[j + other] === '`') other++;
+      if (other === run) {
+        close = j;
+        break;
+      }
+      j += other;
+    }
+    if (close < 0) {
+      text += line.slice(i, i + run);
+      i += run;
+      continue;
+    }
+    out += escapeText(text) + line.slice(i, close + run);
+    text = '';
+    i = close + run;
+  }
+  return out + escapeText(text);
+}
+
 /**
  * Markdown made safe for MDX, which Docusaurus 3 uses for `.md` and `.mdx` files. Outside fenced code blocks, `{`,
  * `}` and `<` get a backslash (an escape pair that is already there stays as it is), a colon at the start of a line is
  * escaped (no `:::` admonition), and a line starting with `import` or `export` starts with a character reference
- * (`&#105;mport`). Fenced code keeps its text. Inline code spans are escaped too, so MDX would show backslashes in
- * them; the rich text renderer never writes inline code.
+ * (`&#105;mport`). Fenced code blocks and inline code spans keep their text: MDX shows code literally, so a backslash
+ * there would be shown as well. Indented (four-space) code is escaped like text, because MDX does not read indented
+ * lines as code. A backtick run that never closes on its line is plain text and is escaped.
  *
  * @param markdown - Markdown text.
  * @returns The same text, safe to put into a doc.
@@ -60,9 +115,7 @@ export function mdxSafeMarkdown(markdown: string): string {
         if (trimmed.length >= fence.length && [...trimmed].every((char) => char === fence?.[0])) fence = null;
         return line;
       }
-      return line
-        // an escape pair (\\, \<) stays as it is; a bare brace or < gets a backslash
-        .replace(/\\[\s\S]|[{}<]/g, (match) => (match.length === 2 ? match : `\\${match}`))
+      return escapeOutsideCode(line)
         // a line starting with colons would open an admonition (:::note)
         .replace(/^(\s*):/, '$1\\:')
         .replace(/^(\s*)(import|export)\b/, (_m, space: string, word: string) => `${space}&#${word.charCodeAt(0)};${word.slice(1)}`);

@@ -24,6 +24,7 @@ await writeMarkdownDocs<Page>({
   maxPages: 1000,
   sortField: 'PRIORITY',
   sortOrder: 'ASC',
+  signal: AbortSignal.timeout(120_000),
   outDir: 'docs/handbook',
   extension: 'md',
   title: (node) => node.name,
@@ -60,6 +61,7 @@ Both entry points take these. They decide where the content comes from and how i
 | `maxPages` | `number` | `10000` | A walk of more pages throws. A positive integer. |
 | `sortField` | `SortField` | `'PATH'` | `PATH`, `PUBLISHED`, `MODIFIED`, `SECTION`, `DEPTH`, `CLASS_IDENTIFIER`, `CLASS_NAME`, `PRIORITY`, `NAME`, `NODE_ID`. |
 | `sortOrder` | `'ASC' \| 'DESC'` | `'ASC'` | |
+| `signal` | `AbortSignal` | none | Cancels the walk: passed to every request and checked before each page. `writeMarkdownDocs` checks it once more before the first file is written; an aborted export writes and removes nothing. |
 
 There is deliberately **no** `apiKey` option. Passing one throws `TypeError: exponential: there is no apiKey option
 (plugin options ship to the browser); use apiKeyEnv or a client`: at once for the plugin, when called for the

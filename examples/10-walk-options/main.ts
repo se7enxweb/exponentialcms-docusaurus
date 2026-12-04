@@ -1,4 +1,4 @@
-// The walk options both entry points share: classes, depth, language, pageSize, maxPages, sortField, sortOrder.
+// The walk options both entry points share: classes, depth, language, pageSize, maxPages, sortField, sortOrder, signal.
 import assert from 'node:assert/strict';
 import { createClient } from '@exponentialcms/client';
 import { exponentialDocusaurusPlugin } from '@exponentialcms/docusaurus';
@@ -38,3 +38,11 @@ await assert.rejects(exponentialDocusaurusPlugin({}, { client, parentId: 0, sele
 await assert.rejects(exponentialDocusaurusPlugin({}, { client, parentId: 120, selection: 'name', pageSize: 0 }).loadContent(), /pageSize is a positive integer/);
 // a selection that could change the query is refused
 await assert.rejects(exponentialDocusaurusPlugin({}, { client, parentId: 120, selection: 'name } evil { x' }).loadContent());
+
+// signal: cancels the walk; an already aborted signal sends no request at all
+const before = site.requests.length;
+await assert.rejects(
+  exponentialDocusaurusPlugin({}, { client, parentId: 120, selection: 'name', signal: AbortSignal.abort(new Error('cancelled')) }).loadContent(),
+  /cancelled/,
+);
+assert.equal(site.requests.length, before);
