@@ -1,5 +1,7 @@
 # @exponentialcms/docusaurus
 
+[![CI](https://github.com/se7enxweb/exponentialcms-docusaurus/actions/workflows/ci.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-docusaurus/actions/workflows/ci.yml) [![Live integration](https://github.com/se7enxweb/exponentialcms-docusaurus/actions/workflows/live.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-docusaurus/actions/workflows/live.yml)
+
 [Docusaurus](https://docusaurus.io) 3 integration for the [Exponential CMS](https://github.com/se7enxweb/exponential):
 a plugin that loads content into global data, and an exporter that writes content as Markdown docs with escaped
 frontmatter and MDX-safe bodies. Both read every page with cursors; the exporter writes nothing until the walk is
