@@ -27,6 +27,8 @@ npm install @exponentialcms/client @exponentialcms/query @exponentialcms/richtex
 | `@exponentialcms/query` | `^1.0.0` | the walk with cursors (`collectChildren`) |
 | `@exponentialcms/richtext` | `^1.0.0` | rich text to Markdown (`parseRichText`, `toMarkdown`) |
 | `@docusaurus/core` | `^3.0.0`, optional | the site itself; the package never imports it |
+| `@exponentialcms/react` | `^1.0.0`, optional | only the `/react` entry (`RichText`, `ExpImage`) imports it |
+| `react` | 18 or later, optional | only through `/react`; every Docusaurus site has it |
 
 Install the three `@exponentialcms/*` peers yourself (npm 7+ installs peers automatically, pnpm and Yarn warn). Use
 current versions: link addresses containing `(` or `)` are written correctly in Markdown only by a current

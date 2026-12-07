@@ -34,6 +34,16 @@
         "default": "./dist/cjs/index.js"
       }
     },
+    "./react": {
+      "import": {
+        "types": "./dist/esm/react.d.ts",
+        "default": "./dist/esm/react.js"
+      },
+      "require": {
+        "types": "./dist/cjs/react.d.ts",
+        "default": "./dist/cjs/react.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -64,13 +74,21 @@
     "examples": "node scripts/clean.mjs build-examples && tsc -p tsconfig.examples.json && node scripts/run-examples.mjs"
   },
   "peerDependencies": {
+    "@docusaurus/core": "^3.0.0",
     "@exponentialcms/client": "^1.0.0",
     "@exponentialcms/query": "^1.0.0",
+    "@exponentialcms/react": "^1.0.0",
     "@exponentialcms/richtext": "^1.0.0",
-    "@docusaurus/core": "^3.0.0"
+    "react": ">=18"
   },
   "peerDependenciesMeta": {
     "@docusaurus/core": {
+      "optional": true
+    },
+    "@exponentialcms/react": {
+      "optional": true
+    },
+    "react": {
       "optional": true
     }
   },
@@ -82,9 +100,14 @@
     "@eslint/js": "10.0.1",
     "@exponentialcms/client": "github:se7enxweb/exponentialcms-client#4e4501f26194c7c532eab38eff6f9b0143deeaa6",
     "@exponentialcms/query": "github:se7enxweb/exponentialcms-query#eced2f9d0cdccfd572ee5bed20c0a7afa01b42da",
-    "@exponentialcms/richtext": "github:se7enxweb/exponentialcms-richtext#3ee8529946eadcf5724be09152d4f736e840163a",
+    "@exponentialcms/react": "github:se7enxweb/exponentialcms-react#e535fb642451dcfe138f77ae1610df89fea5f91a",
+    "@exponentialcms/richtext": "github:se7enxweb/exponentialcms-richtext#01483a7bddd0f57a7d25faca68bd3b4a8d41efef",
     "@types/node": "20.19.43",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "eslint": "10.16.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0"
   }

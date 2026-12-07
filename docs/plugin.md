@@ -51,6 +51,30 @@ export default function Chapters() {
 Without `transform`, every element is an `ExponentialNode`: the fields of `selection` plus `id`, `remoteId`,
 `modified`, `location { id }` and `urlAlias`.
 
+## Rendering rich text and images
+
+The data is plain JSON: a rich text field is its stored XML (`intro { xml }`), an image its variations
+(`image { alt variations(aliases: ["i480"]) { alias url width height } }`). Render them with
+`@exponentialcms/docusaurus/react` (the components of `@exponentialcms/react`), never with
+`dangerouslySetInnerHTML`:
+
+```tsx
+import { ExpImage, RichText, type ImageValue } from '@exponentialcms/docusaurus/react';
+
+export function Teaser({ name, intro, image }: { name: string; intro: { xml: string | null } | null; image: ImageValue | null }) {
+  return (
+    <div>
+      <ExpImage image={image} alias="i480" />
+      <h3>{name}</h3>
+      <RichText xml={intro?.xml} headingOffset={2} />
+    </div>
+  );
+}
+```
+
+`RichText` drops unsafe link addresses and adds `rel="noopener noreferrer"` to new windows; `ExpImage` writes width,
+height, `srcset`, `sizes` and `loading="lazy"`, and renders nothing for an unsafe address.
+
 ## Several instances
 
 Docusaurus requires a unique `id` for each instance of one plugin; this package also needs a unique `name`, because
