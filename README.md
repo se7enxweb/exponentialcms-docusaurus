@@ -1,20 +1,32 @@
 # @exponentialcms/docusaurus
 
-[![CI](https://github.com/se7enxweb/exponentialcms-docusaurus/actions/workflows/ci.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-docusaurus/actions/workflows/ci.yml) [![Live integration](https://github.com/se7enxweb/exponentialcms-docusaurus/actions/workflows/live.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-docusaurus/actions/workflows/live.yml) [![License: MIT OR LGPL-2.1-or-later OR GPL-2.0-or-later](https://img.shields.io/badge/license-MIT%20OR%20LGPL--2.1--or--later%20OR%20GPL--2.0--or--later-blue)](LICENSING.md) ![npm: not published yet](https://img.shields.io/badge/npm-not%20published%20yet-lightgrey)
+[![CI](https://github.com/se7enxweb/exponentialcms-docusaurus/actions/workflows/ci.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-docusaurus/actions/workflows/ci.yml) [![Live integration](https://github.com/se7enxweb/exponentialcms-docusaurus/actions/workflows/live.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-docusaurus/actions/workflows/live.yml) [![License: MIT OR LGPL-2.1-or-later OR GPL-2.0-or-later](https://img.shields.io/badge/license-MIT%20OR%20LGPL--2.1--or--later%20OR%20GPL--2.0--or--later-blue)](LICENSING.md)
 
-[Docusaurus](https://docusaurus.io) 3 integration for the [Exponential CMS](https://github.com/se7enxweb/exponential):
-a plugin that loads content into global data, and an exporter that writes content as Markdown docs with escaped
-frontmatter and MDX-safe bodies. Both read every page with cursors; the exporter writes nothing until the walk is
+[Docusaurus](https://docusaurus.io) 3 integration for the [Exponential CMS](https://github.com/se7enxweb/exponential),
+for developers who publish Exponential content in a Docusaurus site: a plugin that loads content into global data, an
+exporter that writes content as Markdown docs with escaped frontmatter and MDX-safe bodies, and `RichText` and
+`ExpImage` for pages and theme components. Both read every page with cursors; the exporter writes nothing until the walk is
 complete and removes only files it wrote itself. TypeScript, ESM and CommonJS, Node 20+, no runtime dependencies, no
 import of `@docusaurus/*`.
 
-> Status: 1.0.0, not published yet. Peers: `@exponentialcms/client`, `@exponentialcms/query`, `@exponentialcms/richtext`.
+## Install
+
+```bash
+npm i @exponentialcms/docusaurus @exponentialcms/client @exponentialcms/query @exponentialcms/richtext
+# for RichText and ExpImage in pages and components:
+npm i @exponentialcms/react
+```
+
+> Not on npm yet: until the first release, install from GitHub instead:
+> `npm i github:se7enxweb/exponentialcms-docusaurus github:se7enxweb/exponentialcms-client github:se7enxweb/exponentialcms-query github:se7enxweb/exponentialcms-richtext`
+> (and `github:se7enxweb/exponentialcms-react` for the components).
+
+Peer dependencies: `@exponentialcms/client`, `@exponentialcms/query` and `@exponentialcms/richtext` ^1.0.0
+(required); `@docusaurus/core` ^3.0.0 (optional: never imported); `@exponentialcms/react` ^1.0.0 and `react` 18 or
+later for the `/react` entry only (optional; every Docusaurus site has React). Exponential 6.0 or later with the
+GraphQL API switched on. More: [docs/installation.md](docs/installation.md).
 
 > New here? The [5-minute Hello World](https://github.com/se7enxweb/create-exponentialcms/blob/main/docs/getting-started.md) runs Exponential 6 in a container and puts a typed query on a page.
-
-```sh
-npm install @exponentialcms/client @exponentialcms/query @exponentialcms/richtext @exponentialcms/docusaurus
-```
 
 ## Quick start
 
@@ -61,7 +73,60 @@ import { usePluginData } from '@docusaurus/useGlobalData';
 const nodes = usePluginData('exponential-docusaurus-plugin');
 ```
 
-## API
+### Rendering rich text and images
+
+Exported docs get their rich text as MDX-safe Markdown from the exporter (`richText`). Pages, swizzled theme
+components and components imported into MDX render fields themselves with `@exponentialcms/docusaurus/react`, which
+re-exports `RichText` and `ExpImage` of `@exponentialcms/react`: React elements built from the stored XML (no
+`dangerouslySetInnerHTML`), unsafe link addresses dropped, images with width, height, `srcset`, `sizes` and lazy
+loading.
+
+```tsx
+// src/components/NewsList.tsx: global data of the plugin, rendered in a page
+import { ExpImage, RichText, type ImageValue } from '@exponentialcms/docusaurus/react';
+
+interface News {
+  id: number;
+  name: string;
+  intro: { xml: string | null } | null;
+  image: ImageValue | null;
+}
+
+export function NewsList({ items }: { items: News[] }) {
+  return (
+    <>
+      {items.map((item) => (
+        <article key={item.id}>
+          <h2>{item.name}</h2>
+          <ExpImage image={item.image} alias="i480" srcSetAliases={['i480', 'i1200']} sizes="(min-width: 800px) 50vw, 100vw" />
+          <RichText xml={item.intro?.xml} headingOffset={2} />
+        </article>
+      ))}
+    </>
+  );
+}
+```
+
+Select `intro { xml } image { alt variations(aliases: ["i480", "i1200"]) { alias url width height } }` in the
+plugin's `selection`. More: [docs/plugin.md](docs/plugin.md).
+
+## Features
+
+- **Two ways in:** content exported as Docusaurus docs (sidebars, search, versioning), or loaded as global data for
+  components.
+- **Complete or nothing:** every page is read with cursors before anything is written; an incomplete walk fails the
+  build instead of publishing half a site.
+- **Safe files:** safe slugs, nothing outside `outDir`, no writing through links, only its own files replaced or
+  removed (a manifest), a manifest that survives a crash.
+- **Safe text:** MDX-safe bodies and quoted YAML frontmatter, so CMS text can never run as JavaScript or JSX.
+- **No key in the browser:** no `apiKey` option; `apiKeyEnv` or a client of yours.
+- **Every walk option:** classes, depth, language, page size, sorting, `maxPages`.
+- **Components for pages:** `RichText` and `ExpImage` (`/react`), without HTML strings.
+- **Testable:** inject a file system and a client; no import of `@docusaurus/*`.
+
+## API reference
+
+Every export of both entry points with its full TSDoc and a type-checked example: [docs/api-reference.md](docs/api-reference.md).
 
 | Export | What it does |
 |---|---|
@@ -70,6 +135,57 @@ const nodes = usePluginData('exponential-docusaurus-plugin');
 | `mdxSafeMarkdown(markdown)` | escapes `{`, `}`, `<` and leading `import`/`export` outside code |
 | `frontmatter(values)`, `yamlScalar(value)` | a frontmatter block with quoted, escaped values |
 | `safeSlug(urlAlias)` | safe path segments of a URL alias, or `null` |
+| `RichText`, `ExpImage`, `safeImageUrl` (`/react`) | the rich text and image components of `@exponentialcms/react`, for pages and components |
+
+## Configuration
+
+The options in short; every option with its full description: [docs/configuration.md](docs/configuration.md).
+
+| Function | Option | Type | Default |
+|---|---|---|---|
+| both | `client` or `url` | `Pick<ExponentialClient, 'request'>` or `string` | (one is required) |
+| both | `siteaccess`, `apiKeyEnv` | `string` | the host's, none |
+| both | `parentId`, `selection` | `number`, `string` | (required) |
+| both | `classes`, `depth`, `language` | `string[]`, `number`, `string` | all, `1`, the siteaccess's |
+| both | `pageSize`, `maxPages` | `number` | `100`, `10000` |
+| both | `sortField`, `sortOrder` | `SortField`, `'ASC' \| 'DESC'` | `'PATH'`, `'ASC'` |
+| both | `signal` | `AbortSignal` | none |
+| `exponentialDocusaurusPlugin` | `name` | `string` | `'exponential-docusaurus-plugin'` |
+| `exponentialDocusaurusPlugin` | `transform` | `(nodes) => R \| Promise<R>` | the nodes as they are |
+| `writeMarkdownDocs` | `outDir` | `string` | (required) |
+| `writeMarkdownDocs` | `extension` | `'md' \| 'mdx'` | `'md'` |
+| `writeMarkdownDocs` | `title`, `richText`, `frontmatter`, `slug` | functions of the node | the `name` field, none, none, the URL alias |
+| `writeMarkdownDocs` | `stripPrefix` | `string` | none |
+| `writeMarkdownDocs` | `resolveLink`, `headingOffset` | as in `@exponentialcms/richtext` | links as stored, `0` |
+| `writeMarkdownDocs` | `manifest` | `string` | `'.exponential-manifest.json'` |
+| `writeMarkdownDocs` | `fs`, `path` | `FsLike`, `PathLike` | `node:fs/promises`, `node:path` |
+
+## Errors
+
+The package defines no error classes; it throws `TypeError` for bad options and `Error` (`exponential: ...`) when a
+walk or an export cannot be completed safely, and lets the errors of `@exponentialcms/client` through. A failed walk
+writes and removes nothing. More: [docs/errors-and-retries.md](docs/errors-and-retries.md).
+
+| Error | Thrown by | When |
+|---|---|---|
+| `TypeError` | plugin, exporter, `frontmatter`, `yamlScalar` | a bad option (`parentId`, `depth`, `pageSize`, `maxPages`, `extension`, `manifest`), a selection that fails the check, a frontmatter key that is not an identifier, a number that is not finite |
+| `Error` (`exponential: ...`) | plugin, exporter | an `apiKey` option (refused: options ship to the browser), no `client` or `url`, an unset key variable, a parent that cannot be read, an incomplete walk |
+| `Error` (`exponential: ...`) | exporter | an unsafe or colliding slug, a path outside `outDir`, a symbolic link on the way, a file it did not write, a broken manifest |
+| `XmlParseError` (of `@exponentialcms/richtext`) | exporter, `RichText` (during render) | the stored XML does not parse |
+| `ExponentialGraphQLError`, `ExponentialHttpError`, `ExponentialNetworkError` ... (of `@exponentialcms/client`) | plugin, exporter | the request failed |
+
+## Runtime compatibility
+
+| Runtime | Supported | Tested in CI |
+|---|---|---|
+| Node.js 20, 22, 24 (the build) | yes | yes |
+| Docusaurus 3.x | yes | not tested in CI: Docusaurus is not installed; the examples drive the plugin's lifecycle (`loadContent`, `contentLoaded`) as Docusaurus does |
+| React 19 (`/react`) | yes | yes (the tests render with `react-dom/server`) |
+| React 18 (`/react`) | yes | not tested in CI here: the components use only `createElement`, which React 18 has |
+| Browsers (the `/react` components) | current | not tested in CI: standard React DOM output, no browser-specific API |
+| Bun, Deno | not a target | no: Docusaurus builds run on Node.js |
+| ESM and CommonJS | both, typed | yes |
+| Exponential | 6.0 or later, GraphQL API on | yes, in the daily live integration job |
 
 ## Security
 
@@ -88,31 +204,18 @@ const nodes = usePluginData('exponential-docusaurus-plugin');
   `import` or `export` starts with a character reference, and a leading colon is escaped (no `:::` admonitions), so
   content can never run as JavaScript or JSX.
 - There is no `apiKey` option: plugin options ship to the browser. Use `apiKeyEnv` or a `client`.
+- `RichText` and `ExpImage` (`/react`) build React elements, never HTML strings: unsafe link addresses become plain
+  text, `target="_blank"` links get `rel="noopener noreferrer"`, and an unsafe image address renders nothing.
 - Values travel as GraphQL variables; selections are checked with `checkSelection`. Global data ends up in the client
   bundle: put only what pages show into it, never a key.
 
-## Features
+## Related packages
 
-- **Two ways in:** content exported as Docusaurus docs (sidebars, search, versioning), or loaded as global data for
-  components.
-- **Complete or nothing:** every page is read with cursors before anything is written; an incomplete walk fails the
-  build instead of publishing half a site.
-- **Safe files:** safe slugs, nothing outside `outDir`, no writing through links, only its own files replaced or
-  removed (a manifest), a manifest that survives a crash.
-- **Safe text:** MDX-safe bodies and quoted YAML frontmatter, so CMS text can never run as JavaScript or JSX.
-- **No key in the browser:** no `apiKey` option; `apiKeyEnv` or a client of yours.
-- **Every walk option:** classes, depth, language, page size, sorting, `maxPages`.
-- **Testable:** inject a file system and a client; no import of `@docusaurus/*`.
-
-## Compatibility
-
-| | Supported | Tested in CI |
-|---|---|---|
-| Node.js | 20, 22, 24 | yes |
-| Docusaurus | 3.x | no (the lifecycle is driven by the examples) |
-| Peers | `@exponentialcms/client`, `@exponentialcms/query`, `@exponentialcms/richtext` ^1.0.0 | yes |
-| Module formats | ESM and CommonJS, typed | yes |
-| Exponential | 6.0 and later, GraphQL API on | daily live job |
+- [@exponentialcms/client](https://github.com/se7enxweb/exponentialcms-client): the GraphQL client the plugin and the exporter use.
+- [@exponentialcms/query](https://github.com/se7enxweb/exponentialcms-query): the cursor walk and selection checks.
+- [@exponentialcms/richtext](https://github.com/se7enxweb/exponentialcms-richtext): the Markdown renderer of exported bodies.
+- [@exponentialcms/react](https://github.com/se7enxweb/exponentialcms-react): the `RichText` and `ExpImage` that `/react` re-exports.
+- [@exponentialcms/vitepress](https://github.com/se7enxweb/exponentialcms-vitepress), [@exponentialcms/eleventy](https://github.com/se7enxweb/exponentialcms-eleventy): the same content in other static site generators.
 
 ## Documentation
 
@@ -130,7 +233,12 @@ maintainers).
 | [Exponential background](docs/exponential-background.md), [Glossary](docs/glossary.md), [Upgrading](docs/upgrading.md), [Maintainers](docs/maintainers.md) | reference |
 | [Examples](examples/README.md) | 10 runnable programs |
 
-## Development
+Exponential itself: [doc.exponential.earth](https://doc.exponential.earth/) and
+[github.com/se7enxweb/exponential](https://github.com/se7enxweb/exponential).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). The checks CI runs:
 
 ```bash
 npm ci

@@ -28,3 +28,7 @@ to npm; everything since the start of the package is listed here.
 - Updated: the manifest lists old and new files before any doc is written and is replaced atomically; symbolic links
   below `outDir` stop the export; YAML escapes DEL, the C1 controls, U+FEFF, U+FFFE and U+FFFF; leading colons are
   escaped; `@docusaurus/core` is an optional peer.
+- Added: `@exponentialcms/docusaurus/react` for pages, swizzled theme components and MDX imports: `RichText`, `ExpImage` and `safeImageUrl` of `@exponentialcms/react` (React elements from the stored XML, unsafe link and image addresses dropped, width, height, srcset, sizes and lazy loading). `@exponentialcms/react` and `react` are optional peers; the root entry imports neither.
+- Updated: the README follows the shared standard of the SDK: install with peers, rendering in pages, configuration and errors tables, a runtime table that says what CI really runs (Docusaurus itself is not installed; React 19 is rendered), security and related packages; the API reference covers both entry points.
+- Updated: CI runs the release gates as blocking checks.
+
