@@ -17,10 +17,6 @@ npm i @exponentialcms/docusaurus @exponentialcms/client @exponentialcms/query @e
 npm i @exponentialcms/react
 ```
 
-> Not on npm yet: until the first release, install from GitHub instead:
-> `npm i github:se7enxweb/exponentialcms-docusaurus github:se7enxweb/exponentialcms-client github:se7enxweb/exponentialcms-query github:se7enxweb/exponentialcms-richtext`
-> (and `github:se7enxweb/exponentialcms-react` for the components).
-
 Peer dependencies: `@exponentialcms/client`, `@exponentialcms/query` and `@exponentialcms/richtext` ^1.0.0
 (required); `@docusaurus/core` ^3.0.0 (optional: never imported); `@exponentialcms/react` ^1.0.0 and `react` 18 or
 later for the `/react` entry only (optional; every Docusaurus site has React). Exponential 6.0 or later with the
