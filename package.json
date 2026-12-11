@@ -1,6 +1,6 @@
 {
   "name": "@exponentialcms/docusaurus",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Docusaurus 3 integration for the Exponential CMS: a plugin that loads content into global data, and an exporter that writes Markdown docs with escaped frontmatter and MDX-safe bodies, removing only files it wrote, after a complete walk.",
   "keywords": [
     "exponential",
